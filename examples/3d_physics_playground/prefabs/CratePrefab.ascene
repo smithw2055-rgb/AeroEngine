@@ -1,0 +1,20 @@
+@aero-scene guid=33333333-2222-4000-8000-000000000001 version=1 name="CratePrefab"
+
+[entity id=1]
+name="PhysicsCrate"
+parent=0
+active=true
+pos=0.0000,0.5000,0.0000
+rot=0.0000,0.0000,0.0000
+scale=1.0000,1.0000,1.0000
+mesh3d.primitive=0
+mesh3d.guid=00000000-0000-0000-0000-000000000000
+mesh3d.path=""
+mesh3d.albedo=0.9200,0.5500,0.1800,1.0000
+mesh3d.metallic=0.2000
+mesh3d.roughness=0.4500
+mesh3d.unlit=false
+collider3d.extents=0.5000,0.5000,0.5000
+collider3d.offset=0.0000,0.0000,0.0000
+collider3d.trigger=false
+collider3d.layer=1

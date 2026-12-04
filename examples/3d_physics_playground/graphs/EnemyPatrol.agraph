@@ -1,0 +1,9 @@
+@aero-graph guid=33333333-2222-4000-8000-000000000005 version=1 module="Playground.AI" class="EnemyPatrolGraph"
+
+state id="Idle" title="Idle Watch" pos=40.0,60.0 initial=true
+state id="Patrol" title="Patrol Route" pos=260.0,60.0 initial=false
+state id="Alert" title="Alert Chase" pos=480.0,120.0 initial=false
+
+transition from="Idle" to="Patrol" trigger="StartPatrol"
+transition from="Patrol" to="Alert" trigger="SpotHero"
+transition from="Alert" to="Idle" trigger="Reset"

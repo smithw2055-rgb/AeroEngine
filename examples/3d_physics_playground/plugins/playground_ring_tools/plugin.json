@@ -1,0 +1,16 @@
+{
+  "id": "playground.ring_tools",
+  "name": "Playground Ring Tools",
+  "version": "1.0.0",
+  "entry": "main.rs",
+  "scripts": ["main.rs"],
+  "permissions": [
+    "scene.read",
+    "scene.write",
+    "ui.dock",
+    "ui.menu",
+    "viewport.gizmo"
+  ],
+  "budget": 100000,
+  "enabled": true
+}

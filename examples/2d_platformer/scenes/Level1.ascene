@@ -1,0 +1,58 @@
+@aero-scene guid=22222222-1111-4000-8000-000000000002 version=1 name="PlatformerLevel1"
+
+[entity id=1]
+name="Camera2D"
+unique_name="MainCam2D"
+parent=0
+active=true
+pos=2.0000,1.5000,10.0000
+rot=0.0000,0.0000,0.0000
+scale=1.0000,1.0000,1.0000
+camera.projection=1
+camera.fov=60.0000
+camera.ortho_half_h=5.5000
+camera.near=0.1000
+camera.far=200.0000
+camera.primary=true
+
+[entity id=2]
+name="GroundTilemap"
+parent=0
+active=true
+pos=-2.0000,-2.0000,0.0000
+rot=0.0000,0.0000,0.0000
+scale=1.0000,1.0000,1.0000
+tilemap2d.dims=8,2,1.0000
+tilemap2d.color=0.1800,0.6800,0.4400,1.0000
+tilemap2d.cells=1,1,1,1,1,1,1,1,0,0,1,1,0,0,1,1
+
+[entity id=3]
+name="PlayerHero"
+unique_name="Player"
+parent=0
+active=true
+pos=0.0000,0.5000,0.0000
+rot=0.0000,0.0000,0.0000
+scale=1.0000,1.0000,1.0000
+sprite2d.tex_guid=00000000-0000-0000-0000-000000000000
+sprite2d.tex_path=""
+sprite2d.color=0.2200,0.7400,0.9700,1.0000
+sprite2d.size=0.9000,1.3000
+sprite2d.order=5
+collider2d.extents=0.4500,0.6500
+collider2d.offset=0.0000,0.0000
+collider2d.trigger=false
+collider2d.layer=1
+script.begin="Platformer::Player2D",true
+script.prop.MoveSpeed=float(4.5000)
+
+[entity id=4]
+name="BonusCoinInstance"
+parent=0
+active=true
+pos=3.0000,1.2000,0.0000
+rot=0.0000,0.0000,0.0000
+scale=1.0000,1.0000,1.0000
+prefab.guid=22222222-1111-4000-8000-000000000001
+prefab.path="prefabs/Coin.ascene"
+prefab.override.1/SpriteRenderer2D/SortingOrder=int(10)

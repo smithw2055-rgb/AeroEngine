@@ -1,0 +1,92 @@
+{
+  "format": "aeroproj-v1",
+  "projectName": "Playground3D",
+  "engineVersion": "0.1.0",
+  "startupScenePath": "scenes/Playground3D.ascene",
+  "useTextOfpaShards": false,
+  "defaultRenderMode": "3D",
+  "targetWidth": 1280,
+  "targetHeight": 720,
+  "inputActions": [
+    {
+      "actionName": "MoveForward",
+      "keys": ["W", "Up"],
+      "mouseButtons": [],
+      "axisName": "MoveY",
+      "axisScale": 1.0
+    },
+    {
+      "actionName": "MoveBackward",
+      "keys": ["S", "Down"],
+      "mouseButtons": [],
+      "axisName": "MoveY",
+      "axisScale": -1.0
+    },
+    {
+      "actionName": "MoveLeft",
+      "keys": ["A", "Left"],
+      "mouseButtons": [],
+      "axisName": "MoveX",
+      "axisScale": -1.0
+    },
+    {
+      "actionName": "MoveRight",
+      "keys": ["D", "Right"],
+      "mouseButtons": [],
+      "axisName": "MoveX",
+      "axisScale": 1.0
+    },
+    {
+      "actionName": "Jump",
+      "keys": ["Space"],
+      "mouseButtons": [],
+      "axisName": "",
+      "axisScale": 1.0
+    },
+    {
+      "actionName": "SpawnCrate",
+      "keys": ["F"],
+      "mouseButtons": ["Left"],
+      "axisName": "",
+      "axisScale": 1.0
+    }
+  ],
+  "physicsLayers": {
+    "layerNames": [
+      "Default",
+      "Player",
+      "Enemy",
+      "World",
+      "Projectile",
+      "Trigger",
+      "UI",
+      "Debris",
+      "Layer8",
+      "Layer9",
+      "Layer10",
+      "Layer11",
+      "Layer12",
+      "Layer13",
+      "Layer14",
+      "Layer15"
+    ],
+    "collisionMatrix": [
+      65535,
+      65535,
+      65535,
+      65471,
+      65535,
+      65535,
+      65527,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535
+    ]
+  }
+}

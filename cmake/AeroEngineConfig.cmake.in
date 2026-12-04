@@ -1,0 +1,17 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(RealScript REQUIRED HINTS "@REALSCRIPT_BUILD_DIR@")
+find_dependency(RealScriptGamePack REQUIRED HINTS "@REALSCRIPT_GAMEPACK_BUILD_DIR@")
+find_dependency(AeroGUI2 REQUIRED HINTS "@AEROGUI2_BUILD_DIR@")
+
+include("${CMAKE_CURRENT_LIST_DIR}/AeroEngineTargets.cmake")
+if(TARGET AeroEngine::aero_engine AND NOT TARGET AeroEngine::Engine)
+    add_library(AeroEngine::Engine ALIAS AeroEngine::aero_engine)
+endif()
+if(TARGET AeroEngine::aero_player_main AND NOT TARGET AeroEngine::PlayerMain)
+    add_library(AeroEngine::PlayerMain ALIAS AeroEngine::aero_player_main)
+endif()
+if(TARGET AeroEngine::aero_engine AND NOT TARGET AeroStudio::Engine)
+    add_library(AeroStudio::Engine ALIAS AeroEngine::aero_engine)
+endif()

@@ -1,0 +1,18 @@
+@aero-scene guid=22222222-1111-4000-8000-000000000001 version=1 name="CoinPrefab"
+
+[entity id=1]
+name="CoinRoot"
+parent=0
+active=true
+pos=0.0000,0.0000,0.0000
+rot=0.0000,0.0000,0.0000
+scale=1.0000,1.0000,1.0000
+sprite2d.tex_guid=00000000-0000-0000-0000-000000000000
+sprite2d.tex_path=""
+sprite2d.color=1.0000,0.8400,0.1200,1.0000
+sprite2d.size=0.7500,0.7500
+sprite2d.order=2
+collider2d.extents=0.3750,0.3750
+collider2d.offset=0.0000,0.0000
+collider2d.trigger=true
+collider2d.layer=1

@@ -1,0 +1,6 @@
+@aero-seq guid=33333333-2222-4000-8000-000000000008 name="HeroHover" duration=2.0000 loop=true
+
+[float_track entity=4 path="Transform/Position.Y"]
+key t=0.0000 v=1.0000 in=0.0000 out=1.2000 mode=2
+key t=1.0000 v=1.6500 in=0.0000 out=0.0000 mode=2
+key t=2.0000 v=1.0000 in=-1.2000 out=0.0000 mode=2

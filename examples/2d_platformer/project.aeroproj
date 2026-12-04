@@ -1,0 +1,71 @@
+{
+  "format": "aeroproj-v1",
+  "projectName": "Platformer2D",
+  "engineVersion": "0.1.0",
+  "startupScenePath": "scenes/Level1.ascene",
+  "useTextOfpaShards": false,
+  "defaultRenderMode": "2D",
+  "targetWidth": 1280,
+  "targetHeight": 720,
+  "inputActions": [
+    {
+      "actionName": "MoveLeft",
+      "keys": ["A", "Left"],
+      "mouseButtons": [],
+      "axisName": "Horizontal",
+      "axisScale": -1.0
+    },
+    {
+      "actionName": "MoveRight",
+      "keys": ["D", "Right"],
+      "mouseButtons": [],
+      "axisName": "Horizontal",
+      "axisScale": 1.0
+    },
+    {
+      "actionName": "Jump",
+      "keys": ["Space", "W", "Up"],
+      "mouseButtons": [],
+      "axisName": "",
+      "axisScale": 1.0
+    }
+  ],
+  "physicsLayers": {
+    "layerNames": [
+      "Default",
+      "Player",
+      "Enemy",
+      "World",
+      "Collectible",
+      "Trigger",
+      "UI",
+      "Debris",
+      "Layer8",
+      "Layer9",
+      "Layer10",
+      "Layer11",
+      "Layer12",
+      "Layer13",
+      "Layer14",
+      "Layer15"
+    ],
+    "collisionMatrix": [
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535,
+      65535
+    ]
+  }
+}

@@ -1,0 +1,11 @@
+@aero-seq guid=22222222-1111-4000-8000-000000000005 name="CoinSpin" duration=1.2000 loop=true
+
+[float_track entity=4 path="Transform/Scale.X"]
+key t=0.0000 v=1.0000 in=0.0000 out=-1.5000 mode=2
+key t=0.6000 v=0.1500 in=0.0000 out=0.0000 mode=2
+key t=1.2000 v=1.0000 in=1.5000 out=0.0000 mode=2
+
+[float_track entity=4 path="Transform/Position.Y"]
+key t=0.0000 v=1.2000 in=0.0000 out=0.6000 mode=2
+key t=0.6000 v=1.4800 in=0.0000 out=0.0000 mode=2
+key t=1.2000 v=1.2000 in=-0.6000 out=0.0000 mode=2

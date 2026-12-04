@@ -1,0 +1,12 @@
+<!-- @aero-asset guid=22222222-1111-4000-8000-000000000004 -->
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Name="HudRoot"
+        Padding="12"
+        Background="#990F172A"
+        CornerRadius="8">
+  <StackPanel Orientation="Horizontal" Spacing="16">
+    <TextBlock x:Name="CoinsText" Text="Coins: 0" FontSize="16" FontWeight="Bold" Foreground="#FFFACC15"/>
+    <TextBlock x:Name="HealthText" Text="HP: 100" FontSize="16" Foreground="#FF4ADE80"/>
+  </StackPanel>
+</Border>
