@@ -36,6 +36,36 @@ struct TextureAtlasSlice {
     float nineSliceBordersPx[4]{0.0f, 0.0f, 0.0f, 0.0f}; // L, T, R, B in pixels
 };
 
+enum class TileCollisionKind : int {
+    Inherit = 0,
+    None = 1,
+    FullRect = 2,
+    CustomRect = 3,
+    SlopeLeft = 4,
+    SlopeRight = 5,
+    Polygon = 6,
+};
+
+struct TileImportMetadata {
+    int tileId = 0;
+    std::string name;
+    TileCollisionKind collisionKind = TileCollisionKind::Inherit;
+    float colBox[4]{0.0f, 0.0f, 1.0f, 1.0f}; // normalized x, y, w, h (0..1, bottom-left origin)
+    std::vector<float> colPolygon;
+    bool oneWay = false;
+    std::uint32_t collisionLayer = 0u; // 0 = inherit layer
+    bool walkable = true;
+    bool buildable = true;
+    bool blocksVision = false;
+    bool hazard = false;
+    bool liquid = false;
+    bool ramp = false;
+    float moveCost = 1.0f;
+    std::string terrainTag;
+    int terrainSet = 0;
+    int bitmask = 0;
+};
+
 struct TextureImportMetadata {
     bool valid = false;
     bool nearestFilter = false;
@@ -44,11 +74,15 @@ struct TextureImportMetadata {
     float pixelsPerUnit = 100.0f;
     int texW = 0;
     int texH = 0;
+    int gridCols = 0;
+    int gridRows = 0;
     bool hasNineSlice = false;
     float nineSliceBordersPx[4]{0.0f, 0.0f, 0.0f, 0.0f}; // L, T, R, B in pixels
     std::vector<TextureAtlasSlice> slices;
+    std::vector<TileImportMetadata> tiles;
 
     [[nodiscard]] const TextureAtlasSlice* FindSlice(std::string_view sliceName) const noexcept;
+    [[nodiscard]] const TileImportMetadata* FindTile(int tileId) const noexcept;
 };
 
 class TextureLoader {

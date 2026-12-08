@@ -114,15 +114,15 @@ int TestBehaviorSdkTimersPrefabAndMoveAndSlide2D() {
     levelDoc.SetSceneName("M1BehaviorLevel");
     auto& floor = levelDoc.CreateEntity("Floor", 0u, 1u);
     floor.localTransform.position = {0.0f, 0.0f, 0.0f};
-    Collider2DData floorCol{};
+    Collision2DData floorCol{};
     floorCol.halfExtents = {20.0f, 0.5f};
-    floor.collider2D = floorCol;
+    floor.collision2D = floorCol;
 
     auto& hero = levelDoc.CreateEntity("Hero", 0u, 2u);
     hero.localTransform.position = {0.0f, 1.0f, 0.0f};
-    Collider2DData heroCol{};
+    Collision2DData heroCol{};
     heroCol.halfExtents = {0.4f, 0.4f};
-    hero.collider2D = heroCol;
+    hero.collision2D = heroCol;
     hero.scripts.push_back(ScriptComponentData{"M1Test::HeroActor", true, {}});
 
     auto prefabCb = [](void* ud, const realscript::text::AssetGuid&, std::string_view path) -> const SceneDocument* {
@@ -204,17 +204,17 @@ int TestBehaviorSdkTimersPrefabAndMoveAndSlide2D() {
         doc2D.SetSceneName("M2BindingsScene");
         auto& hero2D = doc2D.CreateEntity("ProbeHero", 0u, 10u);
         hero2D.localTransform.position = {0.0f, 1.0f, 0.0f};
-        hero2D.sprite2D = SpriteRenderer2D{};
-        Collider2DData hCol{};
+        hero2D.sprite2D = Sprite2DData{};
+        Collision2DData hCol{};
         hCol.halfExtents = {0.4f, 0.4f};
-        hero2D.collider2D = hCol;
+        hero2D.collision2D = hCol;
         hero2D.scripts.push_back(ScriptComponentData{"M2Test::CyberProbe", true, {}});
 
         auto& drone2D = doc2D.CreateEntity("TargetDrone", 0u, 20u);
         drone2D.localTransform.position = {2.1f, 1.0f, 0.0f};
-        Collider2DData dCol{};
+        Collision2DData dCol{};
         dCol.halfExtents = {0.5f, 0.5f};
-        drone2D.collider2D = dCol;
+        drone2D.collision2D = dCol;
 
         EngineWorld world2D;
         const std::string projJson =
@@ -259,6 +259,103 @@ int TestBehaviorSdkTimersPrefabAndMoveAndSlide2D() {
             if (overlayBuf[p] > 0u || overlayBuf[p + 1u] > 0u || overlayBuf[p + 2u] > 0u) ++paintedHudPixels;
         }
         Require(paintedHudPixels > 200u, "CompositeHudOverlayRgba must draw visible HUD bar & Victory banner pixels");
+    }
+
+    // 2B. Verify Runtime Prefab-Free ECS Assembly (SpawnEntity + AddSpriteRenderer2D + AddMotionScene + AttachScript + SetScriptInt)
+    {
+        const std::filesystem::path scvProj("C:/Projects/StarCraft-R/starcraft_project");
+        const std::filesystem::path scvAmob = scvProj / "animations/TerranSCV.amob";
+        if (std::filesystem::exists(scvAmob)) {
+            realscript::game::GameApi apiDyn;
+            RegisterEngineScriptBindings(apiDyn);
+            auto sessionDyn = std::make_shared<realscript::compiler::CompilerSession>();
+            realscript::game::GameScriptCompiler compilerDyn(apiDyn, sessionDyn, nullptr);
+            auto sourcesDyn = BuildEngineSdkSources();
+
+            realscript::compiler::SourceFile sProxy;
+            sProxy.path = "scripts/UnitMotionProxy.rs";
+            sProxy.content =
+                "module StarCraft;\n"
+                "import Aero.Engine;\n"
+                "import Aero.Behavior;\n\n"
+                "public class UnitMotionProxy : Behavior {\n"
+                "    public int UnitKind = 0;\n"
+                "    public double FrameSet = 0.0;\n"
+                "    public bool SawSparkEvent = false;\n"
+                "    public void OnMotionEvent(string eventName) {\n"
+                "        if (eventName == \"MiningSpark\") {\n"
+                "            this.SawSparkEvent = true;\n"
+                "        }\n"
+                "    }\n"
+                "}\n";
+            sourcesDyn.push_back(std::move(sProxy));
+
+            realscript::compiler::SourceFile sSpawn;
+            sSpawn.path = "scripts/DynamicSpawner.rs";
+            sSpawn.content =
+                "module DynTest;\n"
+                "import Aero.Engine;\n"
+                "import Aero.Behavior;\n\n"
+                "public class Spawner : Behavior {\n"
+                "    public long SpawnedId = 0;\n"
+                "    public void OnStart() {\n"
+                "        long eid = SpawnEntity(\"RuntimeSCV\");\n"
+                "        SetEntityPosition(eid, 5.0, -3.0, 0.0);\n"
+                "        AddSpriteRenderer2D(eid, \"textures/units/terran_scv/T_terran_scv_BaseColor_A.png\", \"terran_scv_s0_d16\", 1.35, 1.35, 25, true);\n"
+                "        SetSpriteSecondaryTextures2D(eid, \"textures/units/terran_scv/T_terran_scv_Normal_RG_Team_B_AO_A.png\", \"textures/units/terran_scv/T_terran_scv_Spec_R_Emissive_GBA.png\");\n"
+                "        SetSpriteTeamColor2D(eid, 0.14, 0.48, 0.98);\n"
+                "        AddMotionScene(eid, \"animations/TerranSCV.amob\", \"TerranSCVSM\", true, 200.0);\n"
+                "        AttachScript(eid, \"StarCraft::UnitMotionProxy\");\n"
+                "        SetScriptInt(eid, \"StarCraft::UnitMotionProxy\", \"UnitKind\", 5);\n"
+                "        MotionSetBool(eid, \"IsMining\", true);\n"
+                "        this.SpawnedId = eid;\n"
+                "    }\n"
+                "}\n";
+            sourcesDyn.push_back(std::move(sSpawn));
+
+            realscript::game::GameCompileOptions optsDyn{};
+            optsDyn.optimizationLevel = realscript::game::GameOptimizationLevel::O0;
+            optsDyn.session = sessionDyn;
+            const auto resDyn = compilerDyn.compile(sourcesDyn, optsDyn);
+            Require(resDyn.succeeded(), "Dynamic ECS assembly script must compile cleanly");
+
+            SceneDocument docDyn;
+            docDyn.SetSceneName("DynamicAssemblyScene");
+            auto& mgr = docDyn.CreateEntity("Manager", 0u, 1u);
+            mgr.scripts.push_back(ScriptComponentData{"DynTest::Spawner", true, {}});
+
+            EngineWorld worldDyn;
+            worldDyn.SetAssetRootDir(scvProj);
+            std::string errDyn;
+            Require(worldDyn.InitializeFromProgram(
+                        resDyn.program, docDyn, realscript::game::SceneExecutionMode::Play, PrefabResolver{}, &errDyn),
+                    "worldDyn InitializeFromProgram must succeed");
+
+            for (int f = 0; f < 14; ++f) {
+                worldDyn.StepPlayFrame(1.0 / 30.0);
+            }
+
+            ScenePropertyValue spVal{};
+            Require(worldDyn.ReadLiveScriptProperty(1u, "DynTest::Spawner", "SpawnedId", spVal), "Read SpawnedId");
+            const std::int64_t scvId = std::get<std::int64_t>(spVal.data);
+            Require(scvId > 1, "SpawnEntity must return valid non-zero external entity ID");
+
+            ScenePropertyValue kindVal{}, fsVal{}, sparkVal{};
+            Require(worldDyn.ReadLiveScriptProperty(static_cast<std::uint64_t>(scvId), "StarCraft::UnitMotionProxy", "UnitKind", kindVal), "Read UnitKind");
+            Require(worldDyn.ReadLiveScriptProperty(static_cast<std::uint64_t>(scvId), "StarCraft::UnitMotionProxy", "FrameSet", fsVal), "Read FrameSet");
+            Require(worldDyn.ReadLiveScriptProperty(static_cast<std::uint64_t>(scvId), "StarCraft::UnitMotionProxy", "SawSparkEvent", sparkVal), "Read SawSparkEvent");
+
+            Require(std::get<std::int64_t>(kindVal.data) == 5, "SetScriptInt must set UnitKind=5 on dynamically attached script");
+            Require(std::get<double>(fsVal.data) >= 0.9, "Dynamically attached TerranSCV.amob must drive FrameSet >= 1 during Mine");
+            Require(std::get<bool>(sparkVal.data) == true, "Dynamically attached TerranSCV.amob must dispatch MiningSpark OnMotionEvent");
+
+            const SceneDocument exportedDyn = worldDyn.ExportLiveSceneDocument("ExportedDyn");
+            const auto* expScv = exportedDyn.FindEntity(static_cast<std::uint64_t>(scvId));
+            Require(expScv && expScv->sprite2D.has_value() && expScv->motionScene.has_value(),
+                    "Dynamically assembled SCV must contain both SpriteRenderer2D and MotionScene without any .ascene prefab");
+            Require(expScv->sprite2D->ySortEnabled && expScv->sprite2D->sortingOrder == 25,
+                    "AddSpriteRenderer2D must configure sortingOrder and YSort");
+        }
     }
 
     // 3. Verify Wave 1 3D RealScript SDK (MouseDelta, RotationX/Y, LookAt3D, OverlapSphere3DFirst, Raycast3DDistance, Light & Particle3D)

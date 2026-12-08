@@ -3,11 +3,14 @@
 #include "aero_engine/assets/GltfLoader.hpp"
 #include "aero_engine/assets/MaterialAsset.hpp"
 #include "aero_engine/assets/TextureLoader.hpp"
+#include "aero_engine/assets/TileSetAsset.hpp"
 #include "aero_engine/navigation/NavMesh3D.hpp"
 #include "aero_engine/render/SpriteBatch2D.hpp"
 #include "aero_engine/rhi/LightRhi.hpp"
 #include "aero_engine/world/SceneDocument.hpp"
 #include "aero/visual/UnifiedMotionRuntime.hpp"
+#include "aero_engine/anim2d/Anim2DAsset.hpp"
+#include "aero_engine/anim2d/Anim2DRuntime.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -183,6 +186,7 @@ struct OverlayQuad2D {
 struct WorldRenderOptions {
     bool drawWorldGrid = true;
     bool drawSelectionOutline = true;
+    bool cullOffscreenSprites = false;
     bool draw2DColliderGizmos = false;
     bool drawColliderGizmos = false;
     bool drawCameraGizmos = false;
@@ -194,6 +198,8 @@ struct WorldRenderOptions {
     bool enableShadows = true;
     bool drawOrientationCube = false;
     bool skipLockedGizmos = true;
+    bool dimInactiveTilemapLayers = false;
+    int tilemapDebugOverlayMode = 0; // 0=None, 1=Walkable, 2=Buildable, 3=Elevation, 4=ChunkBounds
     RhiShadingMode shadingMode = RhiShadingMode::Lit;
     std::uint64_t selectedEntityId = 0;
     std::vector<std::uint64_t> selectedEntityIds;
@@ -206,6 +212,9 @@ struct WorldRenderOptions {
     const NavMesh3D* navMesh3D = nullptr;
     const aero::motion::UnifiedMotionRuntime* liveMotionRuntime = nullptr;
     const std::unordered_map<std::uint64_t, aero::motion::MotionInstanceHandle>* liveMotionInstances = nullptr;
+    const anim2d::Anim2DRuntime* liveAnim2DRuntime = nullptr;
+    const std::unordered_map<std::uint64_t, anim2d::Anim2DInstanceHandle>* liveAnim2DInstances = nullptr;
+    const std::unordered_map<std::uint64_t, std::vector<float>>* liveParticleBursts2D = nullptr;
     const std::unordered_map<std::uint64_t, Animator3DRenderOverride>* liveAnimator3DOverrides = nullptr;
     const std::vector<OverlayQuad2D>* liveOverlayQuads2D = nullptr;
     const std::uint8_t* hudOverlayRgba = nullptr;
@@ -250,6 +259,8 @@ public:
         bool skipLocked = true);
 
     void InvalidateMaterialCache(const std::string& assetPath = "");
+    // Keep textures used in the current frame and trim older entries to the byte budget.
+    void TrimTextureCache(LightRhiTarget& target, std::size_t budgetBytes);
     void SetLiveMaterialOverride(const std::filesystem::path& fullPath, const MaterialAsset& asset);
     void ClearLiveMaterialOverride(const std::filesystem::path& fullPath = {});
     [[nodiscard]] std::uint64_t MaterialCacheRevision() const noexcept { return materialCacheRevision_; }
@@ -318,12 +329,20 @@ private:
         std::uint32_t width = 0u;
         std::uint32_t height = 0u;
         TextureImportMetadata importMeta{};
+        std::int64_t importMtimeNs = 0;
+    };
+    struct CachedTileSetEntry {
+        bool valid = false;
+        std::int64_t mtimeNs = 0;
+        TileSetAsset asset{};
     };
 
     const GltfSceneAsset* GetOrLoadGltf(const std::filesystem::path& fullPath);
     const MaterialAsset* GetOrLoadMaterial(const std::filesystem::path& fullPath);
     const CachedTextureMeta& GetOrLoadTextureMeta(const std::filesystem::path& fullPath);
+    const TileSetAsset* GetOrLoadTileSet(const std::filesystem::path& fullPath);
     std::shared_ptr<const aero::motion::MotionDocumentOwner> GetOrLoadMotionDoc(const std::filesystem::path& fullPath);
+    std::shared_ptr<const anim2d::Anim2DControllerAsset> GetOrLoadAnim2DAsset(const std::filesystem::path& fullPath);
     RhiTextureHandle GetOrUploadTextureFromFile(LightRhiTarget& target, const std::filesystem::path& fullPath);
     RhiTextureHandle GetOrUploadTextureImage(
         LightRhiTarget& target,
@@ -343,8 +362,24 @@ private:
     std::unordered_map<std::string, CachedMaterialEntry> materialCache_;
     std::unordered_map<std::string, CachedMaterialEntry> liveMaterialOverrides_;
     std::unordered_map<std::string, std::shared_ptr<aero::motion::MotionDocumentOwner>> motionDocCache_;
+    std::unordered_map<std::string, std::shared_ptr<anim2d::Anim2DControllerAsset>> anim2dAssetCache_;
+    struct PreviewAnim2DEntry {
+        std::string controllerPath;
+        std::string initialState;
+        std::int32_t directionIndex = 16;
+        anim2d::Anim2DInstanceHandle handle{};
+        float lastElapsedSec = 0.0f;
+    };
+    anim2d::Anim2DRuntime previewAnim2DRuntime_;
+    std::unordered_map<std::uint64_t, PreviewAnim2DEntry> previewAnim2DInstances_;
     std::unordered_map<std::string, CachedTextureMeta> textureMetaCache_;
-    std::unordered_map<std::string, RhiTextureHandle> textureHandleCache_;
+    std::unordered_map<std::string, CachedTileSetEntry> tileSetCache_;
+    struct CachedTextureHandle {
+        RhiTextureHandle handle = kInvalidRhiTexture;
+        std::uint64_t lastFrame = 0u;
+    };
+    std::unordered_map<std::string, CachedTextureHandle> textureHandleCache_;
+    std::uint64_t textureFrame_ = 0u;
     std::unordered_map<std::string, std::string> shaderKeyCache_;
     RhiTextureHandle hudOverlayTex_ = kInvalidRhiTexture;
     std::uint64_t hudOverlayTargetGen_ = 0u;

@@ -1362,7 +1362,8 @@ RhiTextureHandle LightRhiTarget::UploadTexture2D(
     std::uint32_t height,
     const std::uint8_t* rgbaPixels,
     bool linearFilter,
-    bool repeatWrap) {
+    bool repeatWrap,
+    bool keepCpuPixels) {
     if (width == 0u || height == 0u || !rgbaPixels) {
         return kInvalidRhiTexture;
     }
@@ -1372,10 +1373,11 @@ RhiTextureHandle LightRhiTarget::UploadTexture2D(
     rec.height = height;
     rec.linearFilter = linearFilter;
     rec.repeatWrap = repeatWrap;
-    rec.rgba.assign(rgbaPixels, rgbaPixels + byteCount);
-
     if (backend_ == LightRhiBackendKind::D3D11) {
-        UploadD3D11TextureRecord(rec);
+        UploadD3D11TextureRecord(rec, rgbaPixels);
+    }
+    if (keepCpuPixels || !rec.d3dSrv) {
+        rec.rgba.assign(rgbaPixels, rgbaPixels + byteCount);
     }
 #ifdef _WIN32
     if (backend_ == LightRhiBackendKind::OpenGL33 && gl_ && wglGetCurrentContext() != nullptr) {
@@ -1415,6 +1417,9 @@ bool LightRhiTarget::UpdateTexture2D(
     const auto it = textures_.find(handle);
     if (it == textures_.end() || it->second.width != width || it->second.height != height) {
         return false;
+    }
+    if (backend_ == LightRhiBackendKind::D3D11 && it->second.rgba.empty()) {
+        return UpdateD3D11TextureRecord(it->second, rgbaPixels);
     }
     const std::size_t byteCount = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
     if (it->second.rgba.size() != byteCount) {
@@ -1463,6 +1468,14 @@ void LightRhiTarget::DestroyTexture(RhiTextureHandle handle) noexcept {
 
 bool LightRhiTarget::HasTexture(RhiTextureHandle handle) const noexcept {
     return handle != kInvalidRhiTexture && textures_.find(handle) != textures_.end();
+}
+
+std::size_t LightRhiTarget::TextureStorageBytes(RhiTextureHandle handle) const noexcept {
+    const auto it = textures_.find(handle);
+    if (it == textures_.end()) return 0u;
+    const auto& texture = it->second;
+    const bool gpuResident = texture.d3dTexture2D != nullptr || texture.glTextureId != 0u;
+    return texture.rgba.size() + (gpuResident ? static_cast<std::size_t>(texture.width) * texture.height * 4u : 0u);
 }
 
 void LightRhiTarget::SampleCpuTexture(
@@ -3185,18 +3198,20 @@ void LightRhiTarget::DrawGlIndexedTriangles(
     const std::uintptr_t iPtr = reinterpret_cast<std::uintptr_t>(indices);
     const float checksum = vertices[0].px + vertices[vertexCount - 1].pz * 13.0f + static_cast<float>(indices[0]);
     GLuint targetVao = 0;
-    for (const auto& cm : gl_->meshCache) {
-        if (cm.verticesPtr == vPtr && cm.vertexCount == vertexCount &&
-            cm.indicesPtr == iPtr && cm.indexCount == indexCount &&
-            cm.checksum == checksum) {
-            targetVao = cm.vao;
-            break;
+    if (!material.dynamicGeometry) {
+        for (const auto& cm : gl_->meshCache) {
+            if (cm.verticesPtr == vPtr && cm.vertexCount == vertexCount &&
+                cm.indicesPtr == iPtr && cm.indexCount == indexCount &&
+                cm.checksum == checksum) {
+                targetVao = cm.vao;
+                break;
+            }
         }
     }
 
     if (targetVao != 0u) {
         p.bindVertexArray(targetVao);
-    } else if (gl_->meshCache.size() < 256u) {
+    } else if (!material.dynamicGeometry && gl_->meshCache.size() < 256u) {
         CachedGlMesh cm{};
         cm.verticesPtr = vPtr;
         cm.vertexCount = vertexCount;

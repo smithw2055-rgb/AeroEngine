@@ -6,6 +6,9 @@ find_dependency(RealScriptGamePack REQUIRED HINTS "@REALSCRIPT_GAMEPACK_BUILD_DI
 find_dependency(AeroGUI2 REQUIRED HINTS "@AEROGUI2_BUILD_DIR@")
 
 include("${CMAKE_CURRENT_LIST_DIR}/AeroEngineTargets.cmake")
+if(TARGET AeroEngine::aero_anim2d AND NOT TARGET AeroEngine::Anim2D)
+    add_library(AeroEngine::Anim2D ALIAS AeroEngine::aero_anim2d)
+endif()
 if(TARGET AeroEngine::aero_engine AND NOT TARGET AeroEngine::Engine)
     add_library(AeroEngine::Engine ALIAS AeroEngine::aero_engine)
 endif()

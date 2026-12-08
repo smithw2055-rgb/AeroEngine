@@ -193,18 +193,63 @@ const FieldDescriptor kSprite2DFields[] = {
     {"NormalMapPath", "Normal / Mask Map", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga,.bmp", ""},
     {"EmissiveMapPath", "Emissive / Spec Map", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga,.bmp", ""},
     {"SliceName", "Atlas Slice", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
-    {"Color", "Tint", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, color)), sizeof(FloatColor), "#FFFFFFFF", 0, 1, 0.01, "", "", "", ""},
-    {"MaskTint", "Mask Tint", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, maskTint)), sizeof(FloatColor), "#00000000", 0, 1, 0.01, "", "", "", ""},
-    {"Size", "Size", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, size)), sizeof(FloatVec2), "1,1", 0.01, 512.0, 0.1, "", "", "", ""},
-    {"Pivot", "Pivot", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, pivot)), sizeof(FloatVec2), "0.5,0.5", 0.0, 1.0, 0.05, "", "", "", ""},
+    {"Color", "Tint", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(Sprite2DData, color)), sizeof(FloatColor), "#FFFFFFFF", 0, 1, 0.01, "", "", "", ""},
+    {"MaskTint", "Mask Tint", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(Sprite2DData, maskTint)), sizeof(FloatColor), "#00000000", 0, 1, 0.01, "", "", "", ""},
+    {"Size", "Size", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(Sprite2DData, size)), sizeof(FloatVec2), "1,1", 0.01, 512.0, 0.1, "", "", "", ""},
+    {"Pivot", "Pivot", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(Sprite2DData, pivot)), sizeof(FloatVec2), "0.5,0.5", 0.0, 1.0, 0.05, "", "", "", ""},
     {"UvRect", "UV Rect", SchemaFieldKind::String, 0u, 0u, "0,0,1,1", 0, 0, 0, "", "", "", ""},
     {"NineSliceBorders", "9-Slice Borders", SchemaFieldKind::String, 0u, 0u, "0,0,0,0", 0, 0, 0, "", "", "", ""},
-    {"FlipX", "Flip X", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, flipX)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"FlipY", "Flip Y", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, flipY)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"YSort", "Y-Sort", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, ySortEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"PixelSnap", "Pixel Snap", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, pixelSnap)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"BillboardMode", "HD-2D Billboard", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, billboardMode)), sizeof(int), "None", 0, 2, 1, "", "", "", "None,YAxisBillboard,CameraBillboard"},
-    {"SortingOrder", "Order in Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(SpriteRenderer2D, sortingOrder)), sizeof(int), "0", -1000, 1000, 1, "", "", "", ""},
+    {"FlipX", "Flip X", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Sprite2DData, flipX)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"FlipY", "Flip Y", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Sprite2DData, flipY)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"YSort", "Y-Sort", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Sprite2DData, ySortEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"PixelSnap", "Pixel Snap", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Sprite2DData, pixelSnap)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"BillboardMode", "HD-2D Billboard", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(Sprite2DData, billboardMode)), sizeof(int), "None", 0, 2, 1, "", "", "", "None,YAxisBillboard,CameraBillboard"},
+    {"SortingOrder", "Order in Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Sprite2DData, sortingOrder)), sizeof(int), "0", -1000, 1000, 1, "", "", "", ""},
+};
+
+const CardActionDescriptor kAnimatedSprite2DActions[] = {
+    {"EditSpriteFrames", "Edit SpriteFrames"},
+};
+const FieldDescriptor kAnimatedSprite2DFields[] = {
+    {"AtlasPath", "Atlas Texture", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga,.bmp", ""},
+    {"Animation", "Animation", SchemaFieldKind::String, 0u, 0u, "default", 0, 0, 0, "", "", "", ""},
+    {"Frame", "Frame", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, frame)), sizeof(int), "0", 0, 4096, 1, "", "", "", ""},
+    {"Playing", "Playing", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, playing)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"SpeedScale", "Speed Scale", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, speedScale)), sizeof(float), "1.0", 0.0, 16.0, 0.05, "x", "", "", ""},
+    {"Color", "Modulate", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, color)), sizeof(FloatColor), "#FFFFFFFF", 0, 1, 0.01, "", "", "", ""},
+    {"Size", "Size", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, size)), sizeof(FloatVec2), "1,1", 0.01, 512.0, 0.1, "", "", "", ""},
+    {"Pivot", "Pivot", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, pivot)), sizeof(FloatVec2), "0.5,0.5", 0.0, 1.0, 0.05, "", "", "", ""},
+    {"Offset", "Offset", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, offset)), sizeof(FloatVec2), "0,0", -500.0, 500.0, 0.05, "m", "", "", ""},
+    {"FlipH", "Flip H", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, flipH)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"FlipV", "Flip V", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, flipV)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"YSort", "Y-Sort", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, ySortEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"PixelSnap", "Pixel Snap", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, pixelSnap)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"SortingOrder", "Order in Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, sortingOrder)), sizeof(int), "0", -1000, 1000, 1, "", "", "", ""},
+    {"SpriteFramesSpec", "SpriteFrames Data", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+};
+
+const CardActionDescriptor kAnimationPlayerActions[] = {
+    {"EditAnimPlayer", "Open AnimationPlayer"},
+};
+const FieldDescriptor kAnimationPlayerFields[] = {
+    {"AssignedAnimation", "Assigned Animation", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+    {"Autoplay", "Autoplay", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+    {"Playing", "Playing", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimationPlayerData, playing)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"SpeedScale", "Speed Scale", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(AnimationPlayerData, speedScale)), sizeof(float), "1.0", 0.0, 16.0, 0.05, "x", "", "", ""},
+    {"CurrentTime", "Current Time", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(AnimationPlayerData, currentTimeSec)), sizeof(float), "0.0", 0.0, 3600.0, 0.01, "s", "", "", ""},
+    {"RootNodePath", "Root Node", SchemaFieldKind::String, 0u, 0u, "..", 0, 0, 0, "", "", "", ""},
+    {"AnimationsSpec", "Animations Data", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+};
+
+const CardActionDescriptor kAnimationTreeActions[] = {
+    {"EditAnimTree", "Open AnimationTree"},
+};
+const FieldDescriptor kAnimationTreeFields[] = {
+    {"AnimPlayerPath", "Anim Player", SchemaFieldKind::String, 0u, 0u, "../AnimationPlayer", 0, 0, 0, "", "", "", ""},
+    {"Active", "Active", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimationTreeData, active)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"AdvanceMode", "Process Callback", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(AnimationTreeData, advanceMode)), sizeof(int), "Idle", 0, 2, 1, "", "", "", "Idle,Physics,Manual"},
+    {"InitialState", "Initial State", SchemaFieldKind::String, 0u, 0u, "Idle", 0, 0, 0, "", "", "", ""},
+    {"TreeSpec", "Tree Data", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
 };
 
 const FieldDescriptor kTilemap2DFields[] = {
@@ -219,6 +264,41 @@ const FieldDescriptor kTilemap2DFields[] = {
     {"OneWayPlatform", "One-Way Platform", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Tilemap2D, oneWayPlatform)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
     {"CollisionLayer", "Collision Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Tilemap2D, collisionLayer)), sizeof(std::uint32_t), "1", 0, 65535, 1, "", "", "", ""},
     {"Color", "Tint", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(Tilemap2D, tileColor)), sizeof(FloatColor), "#FF38A673", 0, 1, 0.01, "", "", "", ""},
+};
+
+const FieldDescriptor kTilemapGridFields[] = {
+    {"Width", "Grid Width", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapGrid, width)), sizeof(int), "8", 0, 4096, 1, "", "", "", ""},
+    {"Height", "Grid Height", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapGrid, height)), sizeof(int), "4", 0, 4096, 1, "", "", "", ""},
+    {"TileSize", "Tile Size", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(TilemapGrid, tileSize)), sizeof(float), "1.0", 0.05, 64.0, 0.1, "m", "", "", ""},
+    {"CellSizeX", "Cell Width", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(TilemapGrid, cellSizeX)), sizeof(float), "0.0", 0.0, 64.0, 0.1, "m", "", "", ""},
+    {"CellSizeY", "Cell Height", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(TilemapGrid, cellSizeY)), sizeof(float), "0.0", 0.0, 64.0, 0.1, "m", "", "", ""},
+    {"GridShape", "Grid Shape", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(TilemapGrid, gridShape)), sizeof(int), "Rectangle", 0, 4, 1, "", "", "", "Rectangle,IsometricDiamond,IsometricStaggered,HexPointy,HexFlat"},
+    {"YSort", "Y-Sort Entities", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(TilemapGrid, ySortEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"TileSetPath", "TileSet Asset (.atileset)", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".atileset", ""},
+    {"TilesetPath", "Default Tileset", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga,.atileset", ""},
+    {"TilesetCols", "Tileset Columns", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapGrid, tilesetCols)), sizeof(int), "4", 1, 128, 1, "", "", "", ""},
+    {"TilesetRows", "Tileset Rows", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapGrid, tilesetRows)), sizeof(int), "4", 1, 128, 1, "", "", "", ""},
+};
+
+const FieldDescriptor kTilemapLayerFields[] = {
+    {"LayerKind", "Layer Kind", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, layerKind)), sizeof(int), "Visual", 0, 5, 1, "", "", "", "Visual,Collision,OneWayPlatform,Navigation,FogOfWar,BuildGrid"},
+    {"LayerMode", "Layer Mode", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, layerMode)), sizeof(int), "Manual", 0, 2, 1, "", "", "", "Manual,Derived,Override"},
+    {"SortingOrder", "Order in Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, sortingOrder)), sizeof(int), "0", -1000, 1000, 1, "", "", "", ""},
+    {"TileSetPath", "TileSet Override (.atileset)", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".atileset", ""},
+    {"TilesetPath", "Tileset Override", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga,.atileset", ""},
+    {"TilesetCols", "Tileset Columns", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, tilesetCols)), sizeof(int), "0", 0, 128, 1, "", "", "", ""},
+    {"TilesetRows", "Tileset Rows", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, tilesetRows)), sizeof(int), "0", 0, 128, 1, "", "", "", ""},
+    {"Width", "Width Override", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, width)), sizeof(int), "0", 0, 4096, 1, "", "", "", ""},
+    {"Height", "Height Override", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, height)), sizeof(int), "0", 0, 4096, 1, "", "", "", ""},
+    {"TileSize", "TileSize Override", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, tileSize)), sizeof(float), "0.0", 0.0, 64.0, 0.1, "m", "", "", ""},
+    {"ElevationStepY", "Elevation Step Y", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, elevationStepY)), sizeof(float), "0.35", 0.0, 16.0, 0.05, "m", "", "", ""},
+    {"YSort", "Y-Sort Cells", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, ySortEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"TerrainSetId", "Terrain Set ID", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, terrainSetId)), sizeof(int), "1", 0, 256, 1, "", "", "", ""},
+    {"AutoTile", "AutoTile Bitmask", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, autoTileEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"CollisionEnabled", "Bake Colliders", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, collisionEnabled)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"OneWayPlatform", "One-Way Platform", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, oneWayPlatform)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"CollisionLayer", "Collision Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, collisionLayer)), sizeof(std::uint32_t), "1", 0, 65535, 1, "", "", "", ""},
+    {"Color", "Tint", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(TilemapLayerComponent, tileColor)), sizeof(FloatColor), "#FFFFFFFF", 0, 1, 0.01, "", "", "", ""},
 };
 
 const FieldDescriptor kRigidBody2DFields[] = {
@@ -241,11 +321,16 @@ const FieldDescriptor kRigidBody3DFields[] = {
     {"FreezeRotation", "Freeze Rotation", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(RigidBody3DData, freezeRotation)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
 };
 
-const FieldDescriptor kCollider2DFields[] = {
-    {"HalfExtents", "Half Extents", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(Collider2DData, halfExtents)), sizeof(FloatVec2), "0.5,0.5", 0.01, 500.0, 0.05, "m", "", "", ""},
-    {"Offset", "Offset", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(Collider2DData, offset)), sizeof(FloatVec2), "0,0", -500.0, 500.0, 0.05, "m", "", "", ""},
-    {"IsTrigger", "Is Trigger", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Collider2DData, isTrigger)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"LayerMask", "Layer Mask", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Collider2DData, layerMask)), sizeof(std::uint32_t), "1", 0, 65535, 1, "", "", "", ""},
+const FieldDescriptor kCollision2DFields[] = {
+    {"Shape", "Shape", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(Collision2DData, shapeKind)), sizeof(int), "Box", 0, 2, 1, "", "", "", "Box,Circle,Capsule"},
+    {"Role", "Role", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(Collision2DData, role)), sizeof(int), "Body", 0, 3, 1, "", "", "", "Body,Hitbox,Hurtbox,Trigger"},
+    {"HalfExtents", "Half Extents", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(Collision2DData, halfExtents)), sizeof(FloatVec2), "0.5,0.5", 0.01, 500.0, 0.05, "m", "", "", ""},
+    {"Radius", "Radius", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(Collision2DData, radius)), sizeof(float), "0.5", 0.01, 500.0, 0.05, "m", "Shape!=Box", "", ""},
+    {"Offset", "Offset", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(Collision2DData, offset)), sizeof(FloatVec2), "0,0", -500.0, 500.0, 0.05, "m", "", "", ""},
+    {"IsTrigger", "Is Trigger", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Collision2DData, isTrigger)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"Disabled", "Disabled", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Collision2DData, disabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"OneWayCollision", "One-Way Collision", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Collision2DData, oneWayCollision)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"LayerMask", "Layer Mask", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Collision2DData, layerMask)), sizeof(std::uint32_t), "1", 0, 65535, 1, "", "", "", ""},
 };
 
 const FieldDescriptor kCollider3DFields[] = {
@@ -280,7 +365,7 @@ const FieldDescriptor kUiMountFields[] = {
 };
 
 const CardActionDescriptor kMotionActions[] = {
-    {"EditMotion", "Edit .amob"},
+    {"EditMotion", "Edit Motion"},
 };
 const FieldDescriptor kMotionFields[] = {
     {"Source", "Motion Asset", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".amob,.riv", ""},
@@ -289,6 +374,30 @@ const FieldDescriptor kMotionFields[] = {
     {"Speed", "Speed", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(MotionSceneData, speed)), sizeof(float), "1.0", 0.0, 10.0, 0.05, "", "", "", ""},
     {"WorldSpace3D", "HD-2D 3D Space", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(MotionSceneData, worldSpace3D)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
     {"SyncHitboxes", "Sync Hitboxes", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(MotionSceneData, syncHitboxesToPhysics)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+};
+
+const CardActionDescriptor kAnimator2DActions[] = {
+    {"EditAnim2D", "Edit Animation 2D"},
+};
+const FieldDescriptor kAnimator2DFields[] = {
+    {"ControllerPath", "Controller Asset", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".anim2d", ""},
+    {"InitialState", "Initial State", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+    {"AutoPlay", "Auto Play", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Animator2DData, autoPlay)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"Speed", "Speed", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(Animator2DData, speed)), sizeof(float), "1.0", 0.0, 16.0, 0.05, "", "", "", ""},
+    {"DirectionIndex", "Direction (0-31)", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Animator2DData, directionIndex)), sizeof(int), "16", 0, 31, 1, "", "", "", ""},
+    {"SyncSpriteRenderer", "Drive Sprite", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Animator2DData, syncSpriteRenderer)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"SyncHitboxes", "Sync Hitboxes", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Animator2DData, syncHitboxesToPhysics)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"PixelsPerUnit", "Pixels Per Unit", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(Animator2DData, pixelsPerUnit)), sizeof(float), "100.0", 1.0, 4096.0, 1.0, "px/m", "", "", ""},
+};
+
+const FieldDescriptor kSocket2DFields[] = {
+    {"SocketName", "Socket Name", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+    {"SortingOrderOffset", "Order Offset", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Socket2DData, sortingOrderOffset)), sizeof(int), "0", -100, 100, 1, "", "", "", ""},
+    {"SyncRotation", "Sync Rotation", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Socket2DData, syncRotation)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"SyncFlip", "Sync Flip", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Socket2DData, syncFlip)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"InheritVisibility", "Inherit Visibility", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Socket2DData, inheritVisibility)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"InheritMaskTint", "Inherit Team Tint", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(Socket2DData, inheritMaskTint)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
+    {"TriggerEvent", "Trigger Event", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
 };
 
 const FieldDescriptor kCharacterBody2DFields[] = {
@@ -316,6 +425,13 @@ const FieldDescriptor kParticleEmitter2DFields[] = {
     {"EndSize", "End Size", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, endSize)), sizeof(float), "0.04", 0.0, 20.0, 0.02, "m", "", "", ""},
     {"GravityY", "Gravity Y", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, gravityY)), sizeof(float), "-2.0", -100.0, 100.0, 0.1, "m/s2", "", "", ""},
     {"Emitting", "Emitting", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, emitting)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
+    {"TexturePath", "Sprite Sheet", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.jpg", ""},
+    {"SliceNamesCsv", "Slices (CSV)", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
+    {"FrameFps", "Sprite FPS", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, frameFps)), sizeof(float), "12.0", 0.0, 120.0, 1.0, "fps", "", "", ""},
+    {"BlendMode", "Blend Mode", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, blendMode)), sizeof(int), "0", 0, 1, 1, "", "", "Alpha,Additive", ""},
+    {"SortingOrder", "Sorting Order", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, sortingOrder)), sizeof(int), "20", -1000, 1000, 1, "", "", "", ""},
+    {"IntervalJitter", "Interval Jitter", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, intervalJitter)), sizeof(float), "0.0", 0.0, 1.0, 0.05, "", "", "", ""},
+    {"BurstCount", "Burst Count", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(ParticleEmitter2DData, burstCount)), sizeof(int), "0", 0, 128, 1, "", "", "", ""},
 };
 
 const FieldDescriptor kParticleEmitter3DFields[] = {
@@ -495,13 +611,33 @@ void ComponentRegistry::RegisterBuiltIns() {
         kSpotLightFields, std::size(kSpotLightFields), nullptr, 0u,
         &DefaultConstructThunk<SpotLight3D>, &DestructThunk<SpotLight3D>, &PatchPodFieldThunk<SpotLight3D>);
 
-    reg("SpriteRenderer2D", "Sprite Renderer 2D", "2D", "sprite", sizeof(SpriteRenderer2D), alignof(SpriteRenderer2D), true,
+    reg("Sprite2D", "Sprite 2D", "2D", "sprite", sizeof(Sprite2DData), alignof(Sprite2DData), true,
         kSprite2DFields, std::size(kSprite2DFields), nullptr, 0u,
-        &DefaultConstructThunk<SpriteRenderer2D>, &DestructThunk<SpriteRenderer2D>, &PatchPodFieldThunk<SpriteRenderer2D>);
+        &DefaultConstructThunk<Sprite2DData>, &DestructThunk<Sprite2DData>, &PatchPodFieldThunk<Sprite2DData>);
+
+    reg("AnimatedSprite2D", "Animated Sprite 2D", "2D", "sprite", sizeof(AnimatedSprite2DData), alignof(AnimatedSprite2DData), true,
+        kAnimatedSprite2DFields, std::size(kAnimatedSprite2DFields), kAnimatedSprite2DActions, std::size(kAnimatedSprite2DActions),
+        &DefaultConstructThunk<AnimatedSprite2DData>, &DestructThunk<AnimatedSprite2DData>, &PatchPodFieldThunk<AnimatedSprite2DData>);
+
+    reg("AnimationPlayer", "Animation Player", "Animation", "play", sizeof(AnimationPlayerData), alignof(AnimationPlayerData), true,
+        kAnimationPlayerFields, std::size(kAnimationPlayerFields), kAnimationPlayerActions, std::size(kAnimationPlayerActions),
+        &DefaultConstructThunk<AnimationPlayerData>, &DestructThunk<AnimationPlayerData>, &PatchPodFieldThunk<AnimationPlayerData>);
+
+    reg("AnimationTree", "Animation Tree", "Animation", "graph", sizeof(AnimationTreeData), alignof(AnimationTreeData), true,
+        kAnimationTreeFields, std::size(kAnimationTreeFields), kAnimationTreeActions, std::size(kAnimationTreeActions),
+        &DefaultConstructThunk<AnimationTreeData>, &DestructThunk<AnimationTreeData>, &PatchPodFieldThunk<AnimationTreeData>);
 
     reg("Tilemap2D", "Tilemap 2D", "2D", "tilemap", sizeof(Tilemap2D), alignof(Tilemap2D), true,
         kTilemap2DFields, std::size(kTilemap2DFields), nullptr, 0u,
         &DefaultConstructThunk<Tilemap2D>, &DestructThunk<Tilemap2D>, &PatchPodFieldThunk<Tilemap2D>);
+
+    reg("TilemapGrid", "Tilemap Grid", "2D", "tilemap", sizeof(TilemapGrid), alignof(TilemapGrid), true,
+        kTilemapGridFields, std::size(kTilemapGridFields), nullptr, 0u,
+        &DefaultConstructThunk<TilemapGrid>, &DestructThunk<TilemapGrid>, &PatchPodFieldThunk<TilemapGrid>);
+
+    reg("TilemapLayer", "Tilemap Layer", "2D", "layers", sizeof(TilemapLayerComponent), alignof(TilemapLayerComponent), true,
+        kTilemapLayerFields, std::size(kTilemapLayerFields), nullptr, 0u,
+        &DefaultConstructThunk<TilemapLayerComponent>, &DestructThunk<TilemapLayerComponent>, &PatchPodFieldThunk<TilemapLayerComponent>);
 
     reg("RigidBody2D", "RigidBody 2D", "Physics", "physics_2d", sizeof(RigidBody2DData), alignof(RigidBody2DData), true,
         kRigidBody2DFields, std::size(kRigidBody2DFields), nullptr, 0u,
@@ -511,9 +647,9 @@ void ComponentRegistry::RegisterBuiltIns() {
         kRigidBody3DFields, std::size(kRigidBody3DFields), nullptr, 0u,
         &DefaultConstructThunk<RigidBody3DData>, &DestructThunk<RigidBody3DData>, &PatchPodFieldThunk<RigidBody3DData>);
 
-    reg("Collider2D", "Collider 2D", "Physics", "collider_2d", sizeof(Collider2DData), alignof(Collider2DData), true,
-        kCollider2DFields, std::size(kCollider2DFields), nullptr, 0u,
-        &DefaultConstructThunk<Collider2DData>, &DestructThunk<Collider2DData>, &PatchPodFieldThunk<Collider2DData>);
+    reg("Collision2D", "Collision 2D", "Physics", "collider_2d", sizeof(Collision2DData), alignof(Collision2DData), true,
+        kCollision2DFields, std::size(kCollision2DFields), nullptr, 0u,
+        &DefaultConstructThunk<Collision2DData>, &DestructThunk<Collision2DData>, &PatchPodFieldThunk<Collision2DData>);
 
     reg("Collider3D", "Collider 3D", "Physics", "collider", sizeof(Collider3DData), alignof(Collider3DData), true,
         kCollider3DFields, std::size(kCollider3DFields), nullptr, 0u,
@@ -530,6 +666,14 @@ void ComponentRegistry::RegisterBuiltIns() {
     reg("MotionScene", "Motion Actor", "Animation", "autokey", sizeof(MotionSceneData), alignof(MotionSceneData), true,
         kMotionFields, std::size(kMotionFields), kMotionActions, std::size(kMotionActions),
         &DefaultConstructThunk<MotionSceneData>, &DestructThunk<MotionSceneData>, &PatchPodFieldThunk<MotionSceneData>);
+
+    reg("Animator2D", "Animator 2D", "Animation", "autokey", sizeof(Animator2DData), alignof(Animator2DData), true,
+        kAnimator2DFields, std::size(kAnimator2DFields), kAnimator2DActions, std::size(kAnimator2DActions),
+        &DefaultConstructThunk<Animator2DData>, &DestructThunk<Animator2DData>, &PatchPodFieldThunk<Animator2DData>);
+
+    reg("Socket2D", "Socket 2D", "Animation", "gizmo_move", sizeof(Socket2DData), alignof(Socket2DData), true,
+        kSocket2DFields, std::size(kSocket2DFields), nullptr, 0u,
+        &DefaultConstructThunk<Socket2DData>, &DestructThunk<Socket2DData>, &PatchPodFieldThunk<Socket2DData>);
 
     reg("CharacterBody2D", "CharacterBody 2D", "Physics", "physics_2d", sizeof(CharacterBody2DData), alignof(CharacterBody2DData), true,
         kCharacterBody2DFields, std::size(kCharacterBody2DFields), nullptr, 0u,
@@ -580,7 +724,9 @@ const ComponentTypeDesc* ComponentRegistry::FindByName(std::string_view name) co
         if (name == d.canonicalName) return &d;
     }
     if (name == "Camera") return FindByName("CameraComponent");
-    if (name == "BoxCollider2D") return FindByName("Collider2D");
+    if (name == "SpriteRenderer2D") return FindByName("Sprite2D");
+    if (name == "Collider2D" || name == "BoxCollider2D") return FindByName("Collision2D");
+    if (name == "SocketMount" || name == "SocketAttachment") return FindByName("Socket2D");
     if (name == "BoxCollider3D") return FindByName("Collider3D");
     return nullptr;
 }

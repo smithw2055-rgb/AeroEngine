@@ -267,15 +267,16 @@ void SequencerPlayer::ApplySampleAtTime(double t, SceneDocument* editDoc, Engine
                 }
             }
             if (liveWorld) {
-                (void)liveWorld->SetLiveEntityProperty(st.targetEntityId, "SpriteRenderer2D/TexturePath", ScenePropertyValue(sp));
+                (void)liveWorld->SetLiveEntityProperty(st.targetEntityId, "Sprite2D/TexturePath", ScenePropertyValue(sp));
             }
         }
     }
     for (const auto& ht : clip_->hitboxTracks) {
         const bool hitOn = ht.Evaluate(t);
         if (editDoc) {
-            if (auto* ent = editDoc->FindEntity(ht.targetEntityId); ent && ent->collider2D.has_value()) {
-                ent->collider2D->isTrigger = !hitOn;
+            if (auto* ent = editDoc->FindEntity(ht.targetEntityId); ent && ent->collision2D.has_value()) {
+                ent->collision2D->disabled = !hitOn;
+                ent->collision2D->isTrigger = !hitOn;
             }
         }
         if (liveWorld && liveWorld->SceneRuntime()) {

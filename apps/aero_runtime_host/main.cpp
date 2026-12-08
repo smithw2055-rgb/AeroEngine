@@ -414,7 +414,11 @@ std::string LowerSimpleFsmAgraphToRs(std::string_view text) {
 
 class AeroRuntimeHostSession {
 public:
-    bool Initialize(const std::filesystem::path& projectRoot, std::string_view shmName, bool forceSoftware) {
+    bool Initialize(
+        const std::filesystem::path& projectRoot,
+        std::string_view shmName,
+        bool forceSoftware,
+        bool deferPlayAssets = false) {
         projectRoot_ = projectRoot;
         forceSoftware_ = forceSoftware;
 
@@ -456,10 +460,12 @@ public:
                 (void)scene_.LoadFromFile(sceneAbs, nullptr);
                 activeScenePath_ = sceneAbs;
             }
-            if (!activeHudXamlRelPath_.empty() && std::filesystem::exists(projectRoot_ / activeHudXamlRelPath_)) {
-                (void)RebuildLiveHud(activeHudXamlRelPath_, ReadTextFile(projectRoot_ / activeHudXamlRelPath_), nullptr);
+            if (!deferPlayAssets) {
+                if (!activeHudXamlRelPath_.empty() && std::filesystem::exists(projectRoot_ / activeHudXamlRelPath_)) {
+                    (void)RebuildLiveHud(activeHudXamlRelPath_, ReadTextFile(projectRoot_ / activeHudXamlRelPath_), nullptr);
+                }
+                CompileProjectScripts();
             }
-            CompileProjectScripts();
         }
         if (scene_.Entities().empty()) {
             scene_.SetSceneName("RuntimeDefaultScene");
@@ -708,7 +714,7 @@ public:
         return true;
     }
 
-    bool CompileProjectScripts(std::string* outErr = nullptr) {
+    bool CompileProjectScripts(std::string* outErr = nullptr, std::string_view previewOptLevel = {}) {
         std::vector<realscript::compiler::SourceFile> sources = aero_engine::BuildEngineSdkSources();
         if (!projectRoot_.empty() && std::filesystem::exists(projectRoot_)) {
             const auto graphsDir = projectRoot_ / "graphs";
@@ -724,29 +730,59 @@ public:
                     }
                 }
             }
-            const auto scriptsDir = projectRoot_ / "scripts";
-            if (std::filesystem::exists(scriptsDir)) {
-                for (const auto& entry : std::filesystem::recursive_directory_iterator(scriptsDir)) {
-                    if (!entry.is_regular_file() || entry.path().extension() != ".rs") continue;
-                    const std::string stem = entry.path().stem().string();
-                    if (stem.rfind("z_Studio", 0) == 0) continue;
-                    const std::string code = ReadTextFile(entry.path());
-                    if (code.find("import Aero.UI") != std::string::npos ||
-                        code.find("import Aero.Editor") != std::string::npos) {
-                        continue;
+            std::error_code rsEc;
+            for (auto it = std::filesystem::recursive_directory_iterator(projectRoot_, rsEc);
+                 it != std::filesystem::recursive_directory_iterator();
+                 it.increment(rsEc)) {
+                if (rsEc) { rsEc.clear(); continue; }
+                const auto& p = it->path();
+                const std::string fname = p.filename().string();
+                if (it->is_directory(rsEc)) {
+                    if (fname == ".git" || fname == ".aerocache" || fname == "ui" ||
+                        fname == "build" || fname == "build_aot" || fname == "export" ||
+                        fname.rfind("export_", 0) == 0) {
+                        it.disable_recursion_pending();
                     }
-                    realscript::compiler::SourceFile sf;
-                    sf.path = std::filesystem::relative(entry.path(), projectRoot_).generic_string();
-                    sf.content = code;
-                    sources.push_back(std::move(sf));
+                    continue;
                 }
+                if (!it->is_regular_file(rsEc) || p.extension() != ".rs") continue;
+                const std::string stem = p.stem().string();
+                if (stem.rfind("z_Studio", 0) == 0) continue;
+                const std::string code = ReadTextFile(p);
+                if (code.find("import Aero.UI") != std::string::npos ||
+                    code.find("import Aero.Editor") != std::string::npos) {
+                    continue;
+                }
+                realscript::compiler::SourceFile sf;
+                sf.path = std::filesystem::relative(p, projectRoot_, rsEc).generic_string();
+                sf.content = code;
+                sources.push_back(std::move(sf));
             }
         }
         if (sources.empty()) {
             sources.push_back({"__aero_empty.rs", "module Aero.GeneratedBootstrap;\npublic class EmptyBootstrap {}\n"});
         }
+        const std::string optLevelStr = previewOptLevel.empty()
+            ? ExtractJsonString(projJson_, "scriptOptLevel", "O0") : std::string(previewOptLevel);
+        std::uint64_t compileSig = 14695981039346656037ULL;
+        auto mixStr = [&compileSig](std::string_view sv) {
+            compileSig ^= static_cast<std::uint64_t>(sv.size());
+            compileSig *= 1099511628211ULL;
+            for (unsigned char ch : sv) {
+                compileSig ^= static_cast<std::uint64_t>(ch);
+                compileSig *= 1099511628211ULL;
+            }
+        };
+        mixStr(optLevelStr);
+        for (const auto& sf : sources) {
+            mixStr(sf.path);
+            mixStr(sf.content);
+        }
+        if (hasCompiledProgram_ && compileSig == lastCompileSignature_) {
+            return true;
+        }
+
         realscript::game::GameCompileOptions opts{};
-        const std::string optLevelStr = ExtractJsonString(projJson_, "scriptOptLevel", "O0");
         if (optLevelStr == "O2" || optLevelStr == "o2") {
             opts.optimizationLevel = realscript::game::GameOptimizationLevel::O2;
         } else if (optLevelStr == "O1" || optLevelStr == "o1") {
@@ -764,6 +800,7 @@ public:
         compiledMeta_ = realscript::game::ScriptMetadataRegistry{};
         compiledMeta_.populateFromProgram(compiledProgram_);
         hasCompiledProgram_ = true;
+        lastCompileSignature_ = compileSig;
         return true;
     }
 
@@ -919,8 +956,32 @@ public:
                             for (std::size_t ci = 0u; ci < cellCount; ++ci) {
                                 cells[ci] = static_cast<int>(srcInts[ci]);
                             }
-                            if (auto* ent = scene_.FindEntity(cp.entityId); ent && ent->tilemap2D.has_value()) {
-                                if (ent->tilemap2D->ApplyChunkPatch(cp.layerIdx, cp.chunkX, cp.chunkY, cp.chunkSize, cells.data(), cellCount)) {
+                            if (auto* ent = scene_.FindEntity(cp.entityId); ent) {
+                                bool patched = false;
+                                if (ent->tilemap2D.has_value()) {
+                                    patched = ent->tilemap2D->ApplyChunkPatch(cp.layerIdx, cp.chunkX, cp.chunkY, cp.chunkSize, cells.data(), cellCount);
+                                } else if (ent->tilemapLayer.has_value()) {
+                                    int ew = ent->tilemapLayer->width;
+                                    int eh = ent->tilemapLayer->height;
+                                    if (ew <= 0 || eh <= 0) {
+                                        std::uint64_t pid = ent->parentId;
+                                        int guard = 0;
+                                        while (pid != 0u && guard++ < 64) {
+                                            const auto* pe = scene_.FindEntity(pid);
+                                            if (!pe) break;
+                                            if (pe->tilemapGrid.has_value()) {
+                                                if (ew <= 0) ew = pe->tilemapGrid->width;
+                                                if (eh <= 0) eh = pe->tilemapGrid->height;
+                                                break;
+                                            }
+                                            pid = pe->parentId;
+                                        }
+                                    }
+                                    if (ew <= 0) ew = 8;
+                                    if (eh <= 0) eh = 4;
+                                    patched = ent->tilemapLayer->ApplyChunkPatch(ew, eh, cp.chunkX, cp.chunkY, cp.chunkSize, cells.data(), cellCount);
+                                }
+                                if (patched) {
                                     RebuildSparseWorld();
                                     needRender = true;
                                 }
@@ -966,6 +1027,11 @@ public:
     }
 
     bool ApplyPseudoInputPatch(std::string_view propPath, std::string_view valStr) {
+        if (propPath == "__editor_world_grid") {
+            drawWorldGrid_ = (valStr == "1" || valStr == "true" || valStr == "True");
+            RenderCurrentFrame();
+            return true;
+        }
         if (!playing_ || !playWorld_) return false;
         if (propPath == "__input_action") {
             const auto eq = valStr.find('=');
@@ -1244,6 +1310,7 @@ public:
     void RenderCurrentFrame() {
         aero_engine::WorldRenderOptions opts{};
         opts.assetRootDir = projectRoot_;
+        opts.cullOffscreenSprites = true;
         opts.selectedEntityId = selectedEntityId_;
         opts.elapsedTimeSec = static_cast<float>(elapsedSec_);
         if (playing_ && playWorld_) {
@@ -1253,6 +1320,9 @@ public:
             (void)playWorld_->ResolveActivePlayCamera(aspect, activePlayRenderCamera_);
             opts.liveMotionRuntime = &playWorld_->MotionRuntime();
             opts.liveMotionInstances = &playWorld_->MotionInstances();
+            opts.liveAnim2DRuntime = &playWorld_->Anim2DRuntime();
+            opts.liveAnim2DInstances = &playWorld_->Anim2DInstances();
+            opts.liveParticleBursts2D = &playWorld_->LiveParticleBursts2D();
             opts.liveAnimator3DOverrides = &playWorld_->LiveAnimator3DOverrides();
             opts.liveOverlayQuads2D = &playWorld_->LiveOverlayQuads2D();
             if (hudHost_ && !ejectedCamera_ && viewportW_ > 0u && viewportH_ > 0u) {
@@ -1283,6 +1353,9 @@ public:
         } else {
             opts.navMesh3D = &editNavMesh_;
             opts.drawNavMeshGizmos = drawNavMeshGizmos_;
+            opts.dimInactiveTilemapLayers = dimInactiveTilemapLayers_;
+            opts.tilemapDebugOverlayMode = tilemapDebugOverlayMode_;
+            opts.drawWorldGrid = drawWorldGrid_;
             auto flattened = sparseWorld_.BuildRenderableSnapshot();
             if (dragGhostActive_) {
                 aero_engine::FlattenedEntity ghost{};
@@ -1292,7 +1365,7 @@ public:
                 ghost.resolved.localTransform.position = dragGhostPos_;
                 const std::string ext = ToLowerExt(dragGhostAssetPath_);
                 if (ext == ".png" || ext == ".tga" || ext == ".bmp") {
-                    aero_engine::SpriteRenderer2D sp{};
+                    aero_engine::Sprite2DData sp{};
                     sp.texturePath = dragGhostAssetPath_;
                     sp.color = {1.0f, 1.0f, 1.0f, 0.7f};
                     ghost.resolved.sprite2D = sp;
@@ -1316,6 +1389,9 @@ public:
             renderer_.RenderFlattenedScene(viewportRhi_, flattened, camera_, opts);
         }
         ++frameRevision_;
+        if (playing_ && frameRevision_ % 30u == 0u) {
+            renderer_.TrimTextureCache(viewportRhi_, 256u * 1024u * 1024u);
+        }
         PublishTelemetryToSharedMemory();
     }
 
@@ -1376,8 +1452,13 @@ public:
             auto appendEntityCardsJson = [&](std::ostringstream& s, const aero_engine::EntityRecord& e) {
                 s << ",\"cards\":[\"Transform\"";
                 if (e.camera.has_value()) s << ",\"CameraComponent\"";
-                if (e.sprite2D.has_value()) s << ",\"SpriteRenderer2D\"";
+                if (e.sprite2D.has_value()) s << ",\"Sprite2D\"";
+                if (e.animatedSprite2D.has_value()) s << ",\"AnimatedSprite2D\"";
+                if (e.animationPlayer.has_value()) s << ",\"AnimationPlayer\"";
+                if (e.animationTree.has_value()) s << ",\"AnimationTree\"";
                 if (e.tilemap2D.has_value()) s << ",\"Tilemap2D\"";
+                if (e.tilemapGrid.has_value()) s << ",\"TilemapGrid\"";
+                if (e.tilemapLayer.has_value()) s << ",\"TilemapLayer\"";
                 if (e.mesh3D.has_value()) s << ",\"MeshRenderer3D\"";
                 if (e.dirLight3D.has_value()) s << ",\"DirectionalLight3D\"";
                 if (e.pointLight3D.has_value()) s << ",\"PointLight3D\"";
@@ -1386,7 +1467,8 @@ public:
                 if (e.particleEmitter2D.has_value()) s << ",\"ParticleEmitter2D\"";
                 if (e.particleEmitter3D.has_value()) s << ",\"ParticleEmitter3D\"";
                 if (e.characterBody2D.has_value()) s << ",\"CharacterBody2D\"";
-                if (e.collider2D.has_value()) s << ",\"Collider2D\"";
+                if (e.collision2D.has_value()) s << ",\"Collision2D\"";
+                if (e.socket2D.has_value()) s << ",\"Socket2D\"";
                 if (e.collider3D.has_value()) s << ",\"Collider3D\"";
                 if (e.rigidBody2D.has_value()) s << ",\"RigidBody2D\"";
                 if (e.rigidBody3D.has_value()) s << ",\"RigidBody3D\"";
@@ -1661,7 +1743,7 @@ public:
             spawned.localTransform.position = dragGhostPos_;
 
             if (ext == ".png" || ext == ".tga" || ext == ".bmp") {
-                aero_engine::SpriteRenderer2D sp{};
+                aero_engine::Sprite2DData sp{};
                 sp.texturePath = dropPath;
                 spawned.sprite2D = std::move(sp);
             } else if (ext == ".amob" || ext == ".riv") {
@@ -1728,7 +1810,17 @@ public:
             if (!projectRoot_.empty() && std::filesystem::exists(projectRoot_ / "project.aeroproj")) {
                 projJson_ = ReadTextFile(projectRoot_ / "project.aeroproj");
             }
-            CompileProjectScripts();
+            const bool fastPreview = ExtractJsonString(line, "previewScriptOptLevel", "") == "O0";
+            const std::string_view previewOptLevel = fastPreview ? "O0" : "";
+            std::string err;
+            if (!CompileProjectScripts(&err, previewOptLevel)) {
+                return "{\"id\":" + std::to_string(reqId) + ",\"ok\":false,\"error\":\"" +
+                       JsonEscape(err.empty() ? "Project script compilation failed" : err) + "\"}";
+            }
+            if (!hudHost_ && !activeHudXamlRelPath_.empty() &&
+                std::filesystem::exists(projectRoot_ / activeHudXamlRelPath_)) {
+                (void)RebuildLiveHud(activeHudXamlRelPath_, ReadTextFile(projectRoot_ / activeHudXamlRelPath_), nullptr);
+            }
             playApi_ = std::make_unique<realscript::game::GameApi>(
                 realscript::game::createIsolatedHeap(),
                 std::make_shared<realscript::runtime::NativeHandleRegistry>());
@@ -1754,7 +1846,6 @@ public:
                 req2D == "Box2D" ? aero_engine::PhysicsBackend2DKind::Box2D : aero_engine::PhysicsBackend2DKind::Deterministic);
             playWorld_->Physics().SetBackend3D(
                 req3D == "Jolt" ? aero_engine::PhysicsBackend3DKind::Jolt : aero_engine::PhysicsBackend3DKind::Deterministic);
-            std::string err;
             const bool ok = playWorld_->InitializeFromProgram(
                 isolatedProg,
                 scene_,
@@ -1762,6 +1853,7 @@ public:
                 aero_engine::PrefabResolver(prefabThunk, this),
                 &err);
             playing_ = ok;
+            fastPreviewScripts_ = ok && fastPreview;
             paused_ = false;
             ejectedCamera_ = false;
             prePlayEditorCamera_ = camera_;
@@ -1926,6 +2018,12 @@ public:
                << ",\"frameRevision\":" << frameRevision_ << "}";
             return os.str();
         }
+        if (method == "set_tilemap_render_options") {
+            dimInactiveTilemapLayers_ = ExtractJsonBool(line, "dimInactive", dimInactiveTilemapLayers_);
+            tilemapDebugOverlayMode_ = static_cast<int>(ExtractJsonNumber(line, "debugOverlay", tilemapDebugOverlayMode_));
+            RenderCurrentFrame();
+            return "{\"id\":" + std::to_string(reqId) + ",\"ok\":true,\"frameRevision\":" + std::to_string(frameRevision_) + "}";
+        }
         if (method == "get_hud_state") {
             std::ostringstream os;
             os << "{\"id\":" << reqId << ",\"ok\":true";
@@ -1976,6 +2074,7 @@ public:
             }
             playApi_.reset();
             RenderCurrentFrame();
+            renderer_.TrimTextureCache(viewportRhi_, 128u * 1024u * 1024u);
             std::ostringstream os;
             os << "{\"id\":" << reqId << ",\"ok\":true,\"frameRevision\":" << frameRevision_;
             if (!keptSceneText.empty()) {
@@ -1986,7 +2085,7 @@ public:
         }
         if (method == "hot_reload_script") {
             std::string err;
-            const bool ok = CompileProjectScripts(&err);
+            const bool ok = CompileProjectScripts(&err, fastPreviewScripts_ ? "O0" : "");
             if (ok && playing_ && playWorld_) {
                 (void)playWorld_->HotReloadScripts(compiledProgram_, &compiledMeta_);
             }
@@ -2091,11 +2190,16 @@ private:
     realscript::game::GameProgram compiledProgram_;
     realscript::game::ScriptMetadataRegistry compiledMeta_;
     bool hasCompiledProgram_ = false;
+    std::uint64_t lastCompileSignature_ = 0u;
+    bool fastPreviewScripts_ = false;
 
     aero_engine::SceneDocument scene_;
     aero_engine::ecs::SparseSetWorld sparseWorld_;
     aero_engine::NavMesh3D editNavMesh_;
     bool drawNavMeshGizmos_ = false;
+    bool dimInactiveTilemapLayers_ = false;
+    int tilemapDebugOverlayMode_ = 0;
+    bool drawWorldGrid_ = true;
     std::unordered_map<std::string, std::unique_ptr<aero_engine::SceneDocument>> prefabCache_;
     aero_engine::LightRhiTarget viewportRhi_;
     aero_engine::WorldRenderer renderer_;
@@ -2157,8 +2261,9 @@ int main(int argc, char** argv) {
         }
     }
 
+    const bool deferPlayAssets = (!pipeName.empty() && !selfTest);
     AeroRuntimeHostSession host;
-    if (!host.Initialize(projectDir, shmName, forceSoftware)) {
+    if (!host.Initialize(projectDir, shmName, forceSoftware, deferPlayAssets)) {
         return 1;
     }
 

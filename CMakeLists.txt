@@ -239,6 +239,22 @@ else()
 endif()
 
 # ============================================================================
+# Target 0: aero_anim2d (Zero-RTTI, Engine-Free Native 2D Animation Core)
+# ============================================================================
+add_library(aero_anim2d STATIC
+    src/anim2d/Anim2DAsset.cpp
+    src/anim2d/Anim2DRuntime.cpp
+)
+add_library(AeroEngine::Anim2D ALIAS aero_anim2d)
+target_include_directories(aero_anim2d
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+)
+aeroengine_apply_common_warnings(aero_anim2d)
+aeroengine_apply_no_rtti(aero_anim2d)
+
+# ============================================================================
 # Target 1: aero_engine (Zero-RTTI Shippable 2D/3D Engine Kernel)
 # ============================================================================
 add_library(aero_engine STATIC
@@ -246,6 +262,7 @@ add_library(aero_engine STATIC
     src/engine/rhi/LightRhiD3D11.cpp
     src/engine/assets/GltfLoader.cpp
     src/engine/assets/TextureLoader.cpp
+    src/engine/assets/TileSetAsset.cpp
     src/engine/assets/MaterialAsset.cpp
     src/engine/ecs/ComponentRegistry.cpp
     src/engine/ecs/SparseSetWorld.cpp
@@ -279,6 +296,7 @@ target_include_directories(aero_engine
 )
 target_link_libraries(aero_engine
     PUBLIC
+        aero_anim2d
         RealScript::GameRuntime
         AeroGUI::aerogui_host
 )
@@ -364,7 +382,7 @@ endif()
 # Package Export (AeroEngineConfig.cmake in build tree)
 # ============================================================================
 include(CMakePackageConfigHelpers)
-export(TARGETS aero_engine aero_player_main NAMESPACE AeroEngine:: FILE "${CMAKE_CURRENT_BINARY_DIR}/AeroEngineTargets.cmake")
+export(TARGETS aero_anim2d aero_engine aero_player_main NAMESPACE AeroEngine:: FILE "${CMAKE_CURRENT_BINARY_DIR}/AeroEngineTargets.cmake")
 configure_package_config_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/AeroEngineConfig.cmake.in"
     "${CMAKE_CURRENT_BINARY_DIR}/AeroEngineConfig.cmake"
@@ -381,6 +399,14 @@ write_basic_package_version_file(
 # ============================================================================
 if(AEROENGINE_BUILD_TESTS)
     enable_testing()
+
+    add_executable(anim2d_tests
+        tests/anim2d_tests.cpp
+    )
+    target_link_libraries(anim2d_tests PRIVATE aero_anim2d)
+    aeroengine_apply_common_warnings(anim2d_tests)
+    aeroengine_apply_no_rtti(anim2d_tests)
+    add_test(NAME anim2d_tests COMMAND anim2d_tests)
 
     add_executable(engine_slim_no_rtti_tests
         tests/engine_slim_no_rtti_tests.cpp

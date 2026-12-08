@@ -1,4 +1,7 @@
 #include "aero_engine/world/SceneDocument.hpp"
+#include "aero_engine/anim2d/SceneAnimationSpecs.hpp"
+#include "aero_engine/assets/TextureLoader.hpp"
+#include "aero_engine/assets/TileSetAsset.hpp"
 #include "aero_engine/ecs/ComponentRegistry.hpp"
 
 #include <algorithm>
@@ -182,46 +185,85 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
     }
     if (e.sprite2D.has_value()) {
         const auto& s = *e.sprite2D;
-        out += "sprite2d.tex_guid=" + s.textureGuid.toString() + "\n";
-        out += "sprite2d.tex_path=" + EscapeString(s.texturePath) + "\n";
+        out += "card.add=\"Sprite2D\"\n";
+        out += "prop.Sprite2D.TexturePath=" + EscapeString(s.texturePath) + "\n";
         if (!s.normalMapPath.empty()) {
-            out += "prop.SpriteRenderer2D.NormalMapPath=" + EscapeString(s.normalMapPath) + "\n";
+            out += "prop.Sprite2D.NormalMapPath=" + EscapeString(s.normalMapPath) + "\n";
         }
         if (!s.emissiveMapPath.empty()) {
-            out += "prop.SpriteRenderer2D.EmissiveMapPath=" + EscapeString(s.emissiveMapPath) + "\n";
+            out += "prop.Sprite2D.EmissiveMapPath=" + EscapeString(s.emissiveMapPath) + "\n";
         }
         if (!s.sliceName.empty()) {
-            out += "prop.SpriteRenderer2D.SliceName=" + EscapeString(s.sliceName) + "\n";
+            out += "prop.Sprite2D.SliceName=" + EscapeString(s.sliceName) + "\n";
         }
-        out += "sprite2d.color=" + FormatFloat4(s.color.r) + "," + FormatFloat4(s.color.g) + "," +
-               FormatFloat4(s.color.b) + "," + FormatFloat4(s.color.a) + "\n";
+        out += "prop.Sprite2D.Color=\"" + FormatFloat4(s.color.r) + "," + FormatFloat4(s.color.g) + "," +
+               FormatFloat4(s.color.b) + "," + FormatFloat4(s.color.a) + "\"\n";
         if (s.maskTint.a > 1e-6f || s.maskTint.r > 1e-6f || s.maskTint.g > 1e-6f || s.maskTint.b > 1e-6f) {
-            out += "prop.SpriteRenderer2D.MaskTint=\"" + FormatFloat4(s.maskTint.r) + "," + FormatFloat4(s.maskTint.g) + "," +
+            out += "prop.Sprite2D.MaskTint=\"" + FormatFloat4(s.maskTint.r) + "," + FormatFloat4(s.maskTint.g) + "," +
                    FormatFloat4(s.maskTint.b) + "," + FormatFloat4(s.maskTint.a) + "\"\n";
         }
-        out += "sprite2d.size=" + FormatFloat4(s.size.x) + "," + FormatFloat4(s.size.y) + "\n";
-        out += "sprite2d.order=" + std::to_string(s.sortingOrder) + "\n";
+        out += "prop.Sprite2D.Size=\"" + FormatFloat4(s.size.x) + "," + FormatFloat4(s.size.y) + "\"\n";
+        out += "prop.Sprite2D.SortingOrder=\"" + std::to_string(s.sortingOrder) + "\"\n";
         if (std::fabs(s.pivot.x - 0.5f) > 1e-6f || std::fabs(s.pivot.y - 0.5f) > 1e-6f) {
-            out += "prop.SpriteRenderer2D.Pivot=\"" + FormatFloat4(s.pivot.x) + "," + FormatFloat4(s.pivot.y) + "\"\n";
+            out += "prop.Sprite2D.Pivot=\"" + FormatFloat4(s.pivot.x) + "," + FormatFloat4(s.pivot.y) + "\"\n";
         }
         if (std::fabs(s.uvRect.x) > 1e-6f || std::fabs(s.uvRect.y) > 1e-6f ||
             std::fabs(s.uvRect.z - 1.0f) > 1e-6f || std::fabs(s.uvRect.w - 1.0f) > 1e-6f) {
-            out += "prop.SpriteRenderer2D.UvRect=\"" + FormatFloat4(s.uvRect.x) + "," + FormatFloat4(s.uvRect.y) + "," +
+            out += "prop.Sprite2D.UvRect=\"" + FormatFloat4(s.uvRect.x) + "," + FormatFloat4(s.uvRect.y) + "," +
                    FormatFloat4(s.uvRect.z) + "," + FormatFloat4(s.uvRect.w) + "\"\n";
         }
         if (std::fabs(s.nineSliceBorders.x) > 1e-6f || std::fabs(s.nineSliceBorders.y) > 1e-6f ||
             std::fabs(s.nineSliceBorders.z) > 1e-6f || std::fabs(s.nineSliceBorders.w) > 1e-6f) {
-            out += "prop.SpriteRenderer2D.NineSliceBorders=\"" + FormatFloat4(s.nineSliceBorders.x) + "," +
+            out += "prop.Sprite2D.NineSliceBorders=\"" + FormatFloat4(s.nineSliceBorders.x) + "," +
                    FormatFloat4(s.nineSliceBorders.y) + "," + FormatFloat4(s.nineSliceBorders.z) + "," +
                    FormatFloat4(s.nineSliceBorders.w) + "\"\n";
         }
-        if (s.flipX) out += "prop.SpriteRenderer2D.FlipX=\"true\"\n";
-        if (s.flipY) out += "prop.SpriteRenderer2D.FlipY=\"true\"\n";
-        if (s.ySortEnabled) out += "prop.SpriteRenderer2D.YSort=\"true\"\n";
-        if (s.pixelSnap) out += "prop.SpriteRenderer2D.PixelSnap=\"true\"\n";
+        if (s.flipX) out += "prop.Sprite2D.FlipX=\"true\"\n";
+        if (s.flipY) out += "prop.Sprite2D.FlipY=\"true\"\n";
+        if (s.ySortEnabled) out += "prop.Sprite2D.YSort=\"true\"\n";
+        if (s.pixelSnap) out += "prop.Sprite2D.PixelSnap=\"true\"\n";
         if (s.billboardMode != 0) {
-            out += "prop.SpriteRenderer2D.BillboardMode=\"" + std::to_string(s.billboardMode) + "\"\n";
+            out += "prop.Sprite2D.BillboardMode=\"" + std::to_string(s.billboardMode) + "\"\n";
         }
+    }
+    if (e.animatedSprite2D.has_value()) {
+        const auto& as = *e.animatedSprite2D;
+        out += "card.add=\"AnimatedSprite2D\"\n";
+        if (!as.atlasPath.empty()) out += "prop.AnimatedSprite2D.AtlasPath=" + EscapeString(as.atlasPath) + "\n";
+        out += "prop.AnimatedSprite2D.Animation=" + EscapeString(as.animation) + "\n";
+        out += "prop.AnimatedSprite2D.Frame=\"" + std::to_string(as.frame) + "\"\n";
+        out += std::string("prop.AnimatedSprite2D.Playing=") + (as.playing ? "\"true\"" : "\"false\"") + "\n";
+        out += "prop.AnimatedSprite2D.SpeedScale=\"" + FormatFloat4(as.speedScale) + "\"\n";
+        out += "prop.AnimatedSprite2D.Size=\"" + FormatFloat4(as.size.x) + "," + FormatFloat4(as.size.y) + "\"\n";
+        out += "prop.AnimatedSprite2D.Pivot=\"" + FormatFloat4(as.pivot.x) + "," + FormatFloat4(as.pivot.y) + "\"\n";
+        if (std::fabs(as.offset.x) > 1e-6f || std::fabs(as.offset.y) > 1e-6f) {
+            out += "prop.AnimatedSprite2D.Offset=\"" + FormatFloat4(as.offset.x) + "," + FormatFloat4(as.offset.y) + "\"\n";
+        }
+        if (as.flipH) out += "prop.AnimatedSprite2D.FlipH=\"true\"\n";
+        if (as.flipV) out += "prop.AnimatedSprite2D.FlipV=\"true\"\n";
+        if (as.ySortEnabled) out += "prop.AnimatedSprite2D.YSort=\"true\"\n";
+        if (as.pixelSnap) out += "prop.AnimatedSprite2D.PixelSnap=\"true\"\n";
+        out += "prop.AnimatedSprite2D.SortingOrder=\"" + std::to_string(as.sortingOrder) + "\"\n";
+        if (!as.spriteFramesSpec.empty()) out += "prop.AnimatedSprite2D.SpriteFramesSpec=" + EscapeString(as.spriteFramesSpec) + "\n";
+    }
+    if (e.animationPlayer.has_value()) {
+        const auto& ap = *e.animationPlayer;
+        out += "card.add=\"AnimationPlayer\"\n";
+        if (!ap.assignedAnimation.empty()) out += "prop.AnimationPlayer.AssignedAnimation=" + EscapeString(ap.assignedAnimation) + "\n";
+        if (!ap.autoplay.empty()) out += "prop.AnimationPlayer.Autoplay=" + EscapeString(ap.autoplay) + "\n";
+        out += std::string("prop.AnimationPlayer.Playing=") + (ap.playing ? "\"true\"" : "\"false\"") + "\n";
+        out += "prop.AnimationPlayer.SpeedScale=\"" + FormatFloat4(ap.speedScale) + "\"\n";
+        out += "prop.AnimationPlayer.RootNodePath=" + EscapeString(ap.rootNodePath) + "\n";
+        if (!ap.animationsSpec.empty()) out += "prop.AnimationPlayer.AnimationsSpec=" + EscapeString(ap.animationsSpec) + "\n";
+    }
+    if (e.animationTree.has_value()) {
+        const auto& at = *e.animationTree;
+        out += "card.add=\"AnimationTree\"\n";
+        out += "prop.AnimationTree.AnimPlayerPath=" + EscapeString(at.animPlayerPath) + "\n";
+        out += std::string("prop.AnimationTree.Active=") + (at.active ? "\"true\"" : "\"false\"") + "\n";
+        out += "prop.AnimationTree.AdvanceMode=\"" + std::to_string(at.advanceMode) + "\"\n";
+        if (!at.initialState.empty()) out += "prop.AnimationTree.InitialState=" + EscapeString(at.initialState) + "\n";
+        if (!at.treeSpec.empty()) out += "prop.AnimationTree.TreeSpec=" + EscapeString(at.treeSpec) + "\n";
     }
     if (e.tilemap2D.has_value()) {
         const auto& tm = *e.tilemap2D;
@@ -260,6 +302,102 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
                 out += std::to_string(layer.cells[i]);
             }
             out.push_back('\n');
+        }
+    }
+    if (e.tilemapGrid.has_value()) {
+        const auto& g = *e.tilemapGrid;
+        out += "card.add=\"TilemapGrid\"\n";
+        out += "prop.TilemapGrid.Width=\"" + std::to_string(g.width) + "\"\n";
+        out += "prop.TilemapGrid.Height=\"" + std::to_string(g.height) + "\"\n";
+        out += "prop.TilemapGrid.TileSize=\"" + FormatFloat4(g.tileSize) + "\"\n";
+        if (g.cellSizeX > 0.0f) out += "prop.TilemapGrid.CellSizeX=\"" + FormatFloat4(g.cellSizeX) + "\"\n";
+        if (g.cellSizeY > 0.0f) out += "prop.TilemapGrid.CellSizeY=\"" + FormatFloat4(g.cellSizeY) + "\"\n";
+        if (g.gridShape != 0) out += "prop.TilemapGrid.GridShape=\"" + std::to_string(g.gridShape) + "\"\n";
+        if (g.ySortEnabled) out += "prop.TilemapGrid.YSort=\"true\"\n";
+        if (!g.tileSetPath.empty()) {
+            out += "prop.TilemapGrid.TileSetPath=" + EscapeString(g.tileSetPath) + "\n";
+        }
+        if (!g.tilesetPath.empty()) {
+            out += "prop.TilemapGrid.TilesetPath=" + EscapeString(g.tilesetPath) + "\n";
+        }
+        out += "prop.TilemapGrid.TilesetCols=\"" + std::to_string(g.tilesetCols) + "\"\n";
+        out += "prop.TilemapGrid.TilesetRows=\"" + std::to_string(g.tilesetRows) + "\"\n";
+    }
+    if (e.tilemapLayer.has_value()) {
+        const auto& l = *e.tilemapLayer;
+        out += "card.add=\"TilemapLayer\"\n";
+        out += "prop.TilemapLayer.LayerKind=\"" + std::to_string(l.layerKind) + "\"\n";
+        if (l.layerMode != 0) out += "prop.TilemapLayer.LayerMode=\"" + std::to_string(l.layerMode) + "\"\n";
+        out += "prop.TilemapLayer.SortingOrder=\"" + std::to_string(l.sortingOrder) + "\"\n";
+        if (!l.tileSetPath.empty()) {
+            out += "prop.TilemapLayer.TileSetPath=" + EscapeString(l.tileSetPath) + "\n";
+        }
+        if (!l.tilesetPath.empty()) {
+            out += "prop.TilemapLayer.TilesetPath=" + EscapeString(l.tilesetPath) + "\n";
+        }
+        if (l.tilesetCols > 0) out += "prop.TilemapLayer.TilesetCols=\"" + std::to_string(l.tilesetCols) + "\"\n";
+        if (l.tilesetRows > 0) out += "prop.TilemapLayer.TilesetRows=\"" + std::to_string(l.tilesetRows) + "\"\n";
+        if (l.width > 0) out += "prop.TilemapLayer.Width=\"" + std::to_string(l.width) + "\"\n";
+        if (l.height > 0) out += "prop.TilemapLayer.Height=\"" + std::to_string(l.height) + "\"\n";
+        if (l.tileSize > 0.0f) out += "prop.TilemapLayer.TileSize=\"" + FormatFloat4(l.tileSize) + "\"\n";
+        if (std::fabs(l.elevationStepY - 0.35f) > 1e-4f) out += "prop.TilemapLayer.ElevationStepY=\"" + FormatFloat4(l.elevationStepY) + "\"\n";
+        if (l.ySortEnabled) out += "prop.TilemapLayer.YSort=\"true\"\n";
+        if (l.terrainSetId != 1) out += "prop.TilemapLayer.TerrainSetId=\"" + std::to_string(l.terrainSetId) + "\"\n";
+        out += "prop.TilemapLayer.AutoTile=\"" + std::string(l.autoTileEnabled ? "true" : "false") + "\"\n";
+        out += "prop.TilemapLayer.CollisionEnabled=\"" + std::string(l.collisionEnabled ? "true" : "false") + "\"\n";
+        out += "prop.TilemapLayer.OneWayPlatform=\"" + std::string(l.oneWayPlatform ? "true" : "false") + "\"\n";
+        out += "prop.TilemapLayer.CollisionLayer=\"" + std::to_string(l.collisionLayer) + "\"\n";
+        out += "prop.TilemapLayer.Color=\"" + FormatFloat4(l.tileColor.r) + "," + FormatFloat4(l.tileColor.g) + "," +
+               FormatFloat4(l.tileColor.b) + "," + FormatFloat4(l.tileColor.a) + "\"\n";
+        if (!l.chunks.empty()) {
+            std::vector<const TileChunk16*> sorted;
+            sorted.reserve(l.chunks.size());
+            for (const auto& [_, ch] : l.chunks) {
+                if (!ch.IsEmpty()) sorted.push_back(&ch);
+            }
+            std::sort(sorted.begin(), sorted.end(), [](const TileChunk16* a, const TileChunk16* b) {
+                return (a->cy != b->cy) ? (a->cy < b->cy) : (a->cx < b->cx);
+            });
+            for (const TileChunk16* ch : sorted) {
+                std::vector<int> ids(ch->tileIds.begin(), ch->tileIds.end());
+                std::vector<int> flgs(TileChunk16::kCellCount, 0);
+                bool anyFlags = false;
+                for (int ci = 0; ci < TileChunk16::kCellCount; ++ci) {
+                    const std::uint32_t fv = ch->flags[static_cast<std::size_t>(ci)];
+                    if (fv != 0u) anyFlags = true;
+                    flgs[static_cast<std::size_t>(ci)] = static_cast<int>(fv);
+                }
+                out += "chunk.TilemapLayer=\"" + std::to_string(ch->cx) + "," + std::to_string(ch->cy) + "|" +
+                       ecs::BlobChunkCodec::EncodeIntGridRleBase64(ids);
+                if (anyFlags) {
+                    out += "|" + ecs::BlobChunkCodec::EncodeIntGridRleBase64(flgs);
+                }
+                out += "\"\n";
+            }
+        }
+        if (l.chunks.empty() && !l.cells.empty()) {
+            out += "blob.TilemapLayer.Cells=\"" + ecs::BlobChunkCodec::EncodeIntGridRleBase64(l.cells) + "\"\n";
+        }
+        if (!l.cellPolygons.empty()) {
+            std::vector<std::pair<std::uint64_t, const TileNavCellPolygon*>> sortedPolys;
+            sortedPolys.reserve(l.cellPolygons.size());
+            for (const auto& [pk, pv] : l.cellPolygons) {
+                if (pv.normVerts.size() >= 6u) sortedPolys.emplace_back(pk, &pv);
+            }
+            std::sort(sortedPolys.begin(), sortedPolys.end(), [](const auto& a, const auto& b) {
+                return a.first < b.first;
+            });
+            for (const auto& [pk, pv] : sortedPolys) {
+                const int ptx = static_cast<int>(static_cast<std::int32_t>(pk >> 32u));
+                const int pty = static_cast<int>(static_cast<std::int32_t>(pk & 0xFFFFFFFFu));
+                out += "navpoly.TilemapLayer=\"" + std::to_string(ptx) + "," + std::to_string(pty) + "|" +
+                       (pv->invert ? "block|" : "walk|");
+                for (std::size_t vi = 0u; vi < pv->normVerts.size(); ++vi) {
+                    if (vi > 0u) out.push_back(',');
+                    out += FormatFloat4(pv->normVerts[vi]);
+                }
+                out += "\"\n";
+            }
         }
     }
     if (e.mesh3D.has_value()) {
@@ -327,12 +465,18 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
         out += "prop.WorldEnvironment.SsaoIntensity=\"" + FormatFloat4(env.ssaoIntensity) + "\"\n";
         out += std::string("prop.WorldEnvironment.EnableFxaa=") + (env.enableFxaa ? "\"true\"" : "\"false\"") + "\n";
     }
-    if (e.collider2D.has_value()) {
-        const auto& c = *e.collider2D;
-        out += "collider2d.extents=" + FormatFloat4(c.halfExtents.x) + "," + FormatFloat4(c.halfExtents.y) + "\n";
-        out += "collider2d.offset=" + FormatFloat4(c.offset.x) + "," + FormatFloat4(c.offset.y) + "\n";
-        out += std::string("collider2d.trigger=") + (c.isTrigger ? "true" : "false") + "\n";
-        out += "collider2d.layer=" + std::to_string(c.layerMask) + "\n";
+    if (e.collision2D.has_value()) {
+        const auto& c = *e.collision2D;
+        out += "card.add=\"Collision2D\"\n";
+        if (c.shapeKind != 0) out += "prop.Collision2D.Shape=\"" + std::to_string(c.shapeKind) + "\"\n";
+        if (c.role != 0) out += "prop.Collision2D.Role=\"" + std::to_string(c.role) + "\"\n";
+        out += "prop.Collision2D.HalfExtents=\"" + FormatFloat4(c.halfExtents.x) + "," + FormatFloat4(c.halfExtents.y) + "\"\n";
+        if (c.shapeKind != 0) out += "prop.Collision2D.Radius=\"" + FormatFloat4(c.radius) + "\"\n";
+        out += "prop.Collision2D.Offset=\"" + FormatFloat4(c.offset.x) + "," + FormatFloat4(c.offset.y) + "\"\n";
+        out += std::string("prop.Collision2D.IsTrigger=") + (c.isTrigger ? "\"true\"" : "\"false\"") + "\n";
+        if (c.disabled) out += "prop.Collision2D.Disabled=\"true\"\n";
+        if (c.oneWayCollision) out += "prop.Collision2D.OneWayCollision=\"true\"\n";
+        out += "prop.Collision2D.LayerMask=\"" + std::to_string(c.layerMask) + "\"\n";
     }
     if (e.collider3D.has_value()) {
         const auto& c = *e.collider3D;
@@ -408,8 +552,34 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
         }
         out += std::string("prop.MotionScene.AutoPlay=") + (ms.autoPlay ? "\"true\"" : "\"false\"") + "\n";
         out += "prop.MotionScene.Speed=\"" + FormatFloat4(ms.speed) + "\"\n";
+        out += "prop.MotionScene.PixelsPerUnit=\"" + FormatFloat4(ms.pixelsPerUnit) + "\"\n";
         if (ms.worldSpace3D) out += "prop.MotionScene.WorldSpace3D=\"true\"\n";
         if (!ms.syncHitboxesToPhysics) out += "prop.MotionScene.SyncHitboxes=\"false\"\n";
+    }
+    if (e.animator2D.has_value()) {
+        const auto& a2 = *e.animator2D;
+        out += "card.add=\"Animator2D\"\n";
+        out += "prop.Animator2D.ControllerPath=" + EscapeString(a2.controllerPath) + "\n";
+        if (!a2.initialState.empty()) out += "prop.Animator2D.InitialState=" + EscapeString(a2.initialState) + "\n";
+        out += std::string("prop.Animator2D.AutoPlay=") + (a2.autoPlay ? "\"true\"" : "\"false\"") + "\n";
+        out += "prop.Animator2D.Speed=\"" + FormatFloat4(a2.speed) + "\"\n";
+        out += "prop.Animator2D.DirectionIndex=\"" + std::to_string(a2.directionIndex) + "\"\n";
+        if (!a2.syncSpriteRenderer) out += "prop.Animator2D.SyncSpriteRenderer=\"false\"\n";
+        if (!a2.syncHitboxesToPhysics) out += "prop.Animator2D.SyncHitboxes=\"false\"\n";
+        out += "prop.Animator2D.PixelsPerUnit=\"" + FormatFloat4(a2.pixelsPerUnit) + "\"\n";
+    }
+    if (e.socket2D.has_value()) {
+        const auto& sm = *e.socket2D;
+        out += "card.add=\"Socket2D\"\n";
+        if (!sm.socketName.empty()) {
+            out += "prop.Socket2D.SocketName=" + EscapeString(sm.socketName) + "\n";
+        }
+        out += "prop.Socket2D.SortingOrderOffset=\"" + std::to_string(sm.sortingOrderOffset) + "\"\n";
+        out += std::string("prop.Socket2D.SyncRotation=") + (sm.syncRotation ? "\"true\"" : "\"false\"") + "\n";
+        out += std::string("prop.Socket2D.SyncFlip=") + (sm.syncFlip ? "\"true\"" : "\"false\"") + "\n";
+        out += std::string("prop.Socket2D.InheritVisibility=") + (sm.inheritVisibility ? "\"true\"" : "\"false\"") + "\n";
+        if (sm.inheritMaskTint) out += "prop.Socket2D.InheritMaskTint=\"true\"\n";
+        if (!sm.triggerEvent.empty()) out += "prop.Socket2D.TriggerEvent=" + EscapeString(sm.triggerEvent) + "\n";
     }
     if (e.characterBody2D.has_value()) {
         const auto& cb = *e.characterBody2D;
@@ -443,6 +613,13 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
         out += "prop.ParticleEmitter2D.EndSize=\"" + FormatFloat4(pe.endSize) + "\"\n";
         out += "prop.ParticleEmitter2D.GravityY=\"" + FormatFloat4(pe.gravityY) + "\"\n";
         out += std::string("prop.ParticleEmitter2D.Emitting=") + (pe.emitting ? "\"true\"" : "\"false\"") + "\n";
+        if (!pe.texturePath.empty()) out += "prop.ParticleEmitter2D.TexturePath=" + EscapeString(pe.texturePath) + "\n";
+        if (!pe.sliceNamesCsv.empty()) out += "prop.ParticleEmitter2D.SliceNamesCsv=" + EscapeString(pe.sliceNamesCsv) + "\n";
+        if (std::fabs(pe.frameFps - 12.0f) > 1e-4f) out += "prop.ParticleEmitter2D.FrameFps=\"" + FormatFloat4(pe.frameFps) + "\"\n";
+        if (pe.blendMode != 0) out += "prop.ParticleEmitter2D.BlendMode=\"" + std::to_string(pe.blendMode) + "\"\n";
+        if (pe.sortingOrder != 20) out += "prop.ParticleEmitter2D.SortingOrder=\"" + std::to_string(pe.sortingOrder) + "\"\n";
+        if (pe.intervalJitter > 1e-4f) out += "prop.ParticleEmitter2D.IntervalJitter=\"" + FormatFloat4(pe.intervalJitter) + "\"\n";
+        if (pe.burstCount != 0) out += "prop.ParticleEmitter2D.BurstCount=\"" + std::to_string(pe.burstCount) + "\"\n";
     }
     if (e.particleEmitter3D.has_value()) {
         const auto& pe = *e.particleEmitter3D;
@@ -520,25 +697,93 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
 
 } // namespace
 
-int Tilemap2D::Compute4BitNeighborMask(int layerIdx, int tx, int ty) const noexcept {
+std::vector<AnimatedSprite2DSequence> AnimatedSprite2DData::ParseSequences() const {
+    return scene_animation::ParseSequences(spriteFramesSpec);
+}
+
+void AnimatedSprite2DData::SetSequences(const std::vector<AnimatedSprite2DSequence>& sequences) {
+    spriteFramesSpec = scene_animation::SerializeSequences(sequences);
+}
+
+std::vector<AnimationPlayerClip> AnimationPlayerData::ParseClips() const {
+    return scene_animation::ParseClips(animationsSpec);
+}
+
+void AnimationPlayerData::SetClips(const std::vector<AnimationPlayerClip>& clips) {
+    animationsSpec = scene_animation::SerializeClips(clips);
+}
+
+namespace {
+
+[[nodiscard]] const char* TileGridShapeToStr(int shape) noexcept {
+    switch (shape) {
+        case 1: return "IsometricDiamond";
+        case 2: return "IsometricStaggered";
+        case 3: return "HexPointy";
+        case 4: return "HexFlat";
+        default: return "Rectangle";
+    }
+}
+
+[[nodiscard]] int ParseTileGridShapeStr(std::string_view sv) noexcept {
+    if (sv == "IsometricDiamond" || sv == "1") return 1;
+    if (sv == "IsometricStaggered" || sv == "2") return 2;
+    if (sv == "HexPointy" || sv == "3") return 3;
+    if (sv == "HexFlat" || sv == "4") return 4;
+    return 0;
+}
+
+[[nodiscard]] const char* TileLayerModeToStr(int mode) noexcept {
+    switch (mode) {
+        case 1: return "Derived";
+        case 2: return "Override";
+        default: return "Manual";
+    }
+}
+
+[[nodiscard]] int ParseTileLayerModeStr(std::string_view sv) noexcept {
+    if (sv == "Derived" || sv == "1") return 1;
+    if (sv == "Override" || sv == "2") return 2;
+    return 0;
+}
+
+[[nodiscard]] const char* TilemapLayerKindToStr(int kind) noexcept {
+    switch (kind) {
+        case 1: return "Collision";
+        case 2: return "OneWayPlatform";
+        case 3: return "Navigation";
+        case 4: return "FogOfWar";
+        case 5: return "BuildGrid";
+        default: return "Visual";
+    }
+}
+
+[[nodiscard]] int ParseTilemapLayerKindStr(std::string_view sv) noexcept {
+    if (sv == "Collision" || sv == "1") return 1;
+    if (sv == "OneWayPlatform" || sv == "2") return 2;
+    if (sv == "Navigation" || sv == "3") return 3;
+    if (sv == "FogOfWar" || sv == "4") return 4;
+    if (sv == "BuildGrid" || sv == "5") return 5;
+    return 0;
+}
+
+[[nodiscard]] int Compute4BitNeighborMaskGrid(const std::vector<int>& grid, int width, int height, int tx, int ty) noexcept {
     if (width <= 0 || height <= 0 || tx < 0 || tx >= width || ty < 0 || ty >= height) return 0;
-    const auto& grid = EffectiveLayerCells(layerIdx);
     auto solidAt = [&](int x, int y) noexcept -> bool {
         if (x < 0 || x >= width || y < 0 || y >= height) return false;
         const std::size_t idx = static_cast<std::size_t>(y * width + x);
         return idx < grid.size() && grid[idx] > 0;
     };
     int mask = 0;
-    if (solidAt(tx, ty + 1)) mask |= 1; // North (+Y)
-    if (solidAt(tx + 1, ty)) mask |= 2; // East  (+X)
-    if (solidAt(tx, ty - 1)) mask |= 4; // South (-Y)
-    if (solidAt(tx - 1, ty)) mask |= 8; // West  (-X)
+    if (solidAt(tx, ty + 1)) mask |= 1;
+    if (solidAt(tx + 1, ty)) mask |= 2;
+    if (solidAt(tx, ty - 1)) mask |= 4;
+    if (solidAt(tx - 1, ty)) mask |= 8;
     return mask;
 }
 
-int Tilemap2D::Compute8BitWangMask(int layerIdx, int tx, int ty) const noexcept {
+[[nodiscard]] int Compute8BitWangMaskGrid(const std::vector<int>& grid, int width, int height, int tx, int ty) noexcept {
     if (width <= 0 || height <= 0 || tx < 0 || tx >= width || ty < 0 || ty >= height) return 0;
-    const auto& grid = EffectiveLayerCells(layerIdx);
     auto solidAt = [&](int x, int y) noexcept -> bool {
         if (x < 0 || x >= width || y < 0 || y >= height) return false;
         const std::size_t idx = static_cast<std::size_t>(y * width + x);
@@ -560,9 +805,16 @@ int Tilemap2D::Compute8BitWangMask(int layerIdx, int tx, int ty) const noexcept 
     return mask;
 }
 
-void Tilemap2D::RecomputeAutoTilesInRect(int layerIdx, int x0, int y0, int x1, int y1, int terrainBaseTileId) {
+void RecomputeAutoTilesInRectGrid(
+    std::vector<int>& grid,
+    int width,
+    int height,
+    int x0,
+    int y0,
+    int x1,
+    int y1,
+    int terrainBaseTileId) {
     if (width <= 0 || height <= 0) return;
-    auto& grid = EffectiveLayerCells(layerIdx);
     const int baseId = std::max(1, terrainBaseTileId);
     const int cx0 = std::clamp(std::min(x0, x1), 0, width - 1);
     const int cx1 = std::clamp(std::max(x0, x1), 0, width - 1);
@@ -572,27 +824,16 @@ void Tilemap2D::RecomputeAutoTilesInRect(int layerIdx, int x0, int y0, int x1, i
         for (int x = cx0; x <= cx1; ++x) {
             const std::size_t idx = static_cast<std::size_t>(y * width + x);
             if (idx >= grid.size() || grid[idx] <= 0) continue;
-            // 4-bit cardinal mask -> deterministic 1..16 tile sub-index (fits standard 4x4 AutoTile sheet!)
-            const int mask4 = Compute4BitNeighborMask(layerIdx, x, y);
-            grid[idx] = baseId + mask4;
+            grid[idx] = baseId + Compute4BitNeighborMaskGrid(grid, width, height, x, y);
         }
     }
-    if (layerIdx <= 0) {
-        SyncLegacyCellsFromLayer0();
-    }
 }
 
-void Tilemap2D::PaintAutoTile(int layerIdx, int tx, int ty, int terrainBaseTileId) {
-    if (width <= 0 || height <= 0 || tx < 0 || tx >= width || ty < 0 || ty >= height) return;
-    auto& grid = EffectiveLayerCells(layerIdx);
-    const std::size_t idx = static_cast<std::size_t>(ty * width + tx);
-    if (idx >= grid.size()) return;
-    grid[idx] = terrainBaseTileId <= 0 ? 0 : terrainBaseTileId;
-    RecomputeAutoTilesInRect(layerIdx, tx - 1, ty - 1, tx + 1, ty + 1, std::max(1, terrainBaseTileId));
-}
-
-bool Tilemap2D::ApplyChunkPatch(
-    int layerIdx,
+bool ApplyChunkPatchGrid(
+    std::vector<int>& grid,
+    int width,
+    int height,
+    bool autoTileEnabled,
     int chunkX,
     int chunkY,
     int chunkSize,
@@ -600,7 +841,8 @@ bool Tilemap2D::ApplyChunkPatch(
     std::size_t count) {
     if (!chunkCells || chunkSize <= 0 || width <= 0 || height <= 0) return false;
     if (count < static_cast<std::size_t>(chunkSize * chunkSize)) return false;
-    auto& grid = EffectiveLayerCells(layerIdx);
+    const std::size_t need = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    if (grid.size() < need) grid.resize(need, 0);
     const int baseX = chunkX * chunkSize;
     const int baseY = chunkY * chunkSize;
     bool touched = false;
@@ -616,21 +858,25 @@ bool Tilemap2D::ApplyChunkPatch(
         }
     }
     if (touched && autoTileEnabled) {
-        RecomputeAutoTilesInRect(layerIdx, baseX - 1, baseY - 1, baseX + chunkSize, baseY + chunkSize, 1);
-    } else if (touched && layerIdx <= 0) {
-        SyncLegacyCellsFromLayer0();
+        RecomputeAutoTilesInRectGrid(grid, width, height, baseX - 1, baseY - 1, baseX + chunkSize, baseY + chunkSize, 1);
     }
     return touched;
 }
 
-void Tilemap2D::BakeMergedColliderStrips(
+void BakeMergedColliderStripsGrid(
+    const std::vector<int>& grid,
+    int width,
+    int height,
+    float tileSize,
+    bool collisionEnabled,
+    bool oneWayPlatform,
+    std::uint32_t collisionLayer,
     std::uint64_t ownerEntityId,
     const FloatTransform3D& worldTr,
-    std::vector<TileColliderStrip2D>& outStrips) const {
+    std::vector<TileColliderStrip2D>& outStrips,
+    const TextureImportMetadata* tilesetMeta = nullptr) {
     outStrips.clear();
-    if (!collisionEnabled || width <= 0 || height <= 0 || tileSize <= 0.0f) return;
-    const auto& grid = EffectiveLayerCells(0);
-    if (grid.empty()) return;
+    if (!collisionEnabled || width <= 0 || height <= 0 || tileSize <= 0.0f || grid.empty()) return;
 
     const std::size_t total = static_cast<std::size_t>(width * height);
     std::vector<std::uint8_t> visited(total, 0u);
@@ -638,13 +884,58 @@ void Tilemap2D::BakeMergedColliderStrips(
     const double tsY = static_cast<double>(tileSize) * std::max(0.01, static_cast<double>(std::fabs(worldTr.scale.y)));
     const double ox = static_cast<double>(worldTr.position.x);
     const double oy = static_cast<double>(worldTr.position.y);
+    const std::uint32_t layerDefault = collisionLayer == 0u ? 1u : collisionLayer;
+
+    // Emit custom/non-mergeable per-tile collider shapes from tileset .import metadata first
+    if (tilesetMeta != nullptr && !tilesetMeta->tiles.empty()) {
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const std::size_t idx = static_cast<std::size_t>(y * width + x);
+                if (idx >= grid.size() || grid[idx] <= 0) continue;
+                const TileImportMetadata* tm = tilesetMeta->FindTile(grid[idx]);
+                if (!tm) continue;
+                if (tm->collisionKind == TileCollisionKind::None) {
+                    visited[idx] = 1u;
+                    continue;
+                }
+                const bool effOneWay = tm->oneWay || oneWayPlatform;
+                const std::uint32_t effLayer = tm->collisionLayer != 0u ? tm->collisionLayer : layerDefault;
+                const bool customBox = (tm->collisionKind == TileCollisionKind::CustomRect);
+                const bool customSlope = (tm->collisionKind == TileCollisionKind::SlopeLeft ||
+                                          tm->collisionKind == TileCollisionKind::SlopeRight ||
+                                          tm->collisionKind == TileCollisionKind::Polygon);
+                if (customBox || customSlope || effOneWay != oneWayPlatform || effLayer != layerDefault) {
+                    visited[idx] = 1u;
+                    double bx = 0.0, by = 0.0, bw = 1.0, bh = 1.0;
+                    if (customBox) {
+                        bx = std::clamp(static_cast<double>(tm->colBox[0]), 0.0, 1.0);
+                        by = std::clamp(static_cast<double>(tm->colBox[1]), 0.0, 1.0);
+                        bw = std::clamp(static_cast<double>(tm->colBox[2]), 0.05, 1.0 - bx);
+                        bh = std::clamp(static_cast<double>(tm->colBox[3]), 0.05, 1.0 - by);
+                    }
+                    TileColliderStrip2D st{};
+                    st.ownerEntityId = ownerEntityId;
+                    st.minX = ox + (static_cast<double>(x) + bx) * tsX;
+                    st.maxX = ox + (static_cast<double>(x) + bx + bw) * tsX;
+                    st.minY = oy + (static_cast<double>(y) + by) * tsY;
+                    st.maxY = oy + (static_cast<double>(y) + by + bh) * tsY;
+                    st.layer = effLayer;
+                    st.mask = 0xFFFFFFFFu;
+                    st.oneWay = effOneWay;
+                    if (tm->collisionKind == TileCollisionKind::SlopeLeft) st.shapeKind = 1u;
+                    else if (tm->collisionKind == TileCollisionKind::SlopeRight) st.shapeKind = 2u;
+                    else if (tm->collisionKind == TileCollisionKind::Polygon) st.shapeKind = 3u;
+                    outStrips.push_back(st);
+                }
+            }
+        }
+    }
 
     auto isSolid = [&](int x, int y) noexcept -> bool {
         const std::size_t idx = static_cast<std::size_t>(y * width + x);
         return idx < grid.size() && grid[idx] > 0 && visited[idx] == 0u;
     };
 
-    // Greedy maximal rectangle merging (eliminates internal seam ghost edges!)
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
             if (!isSolid(x, y)) continue;
@@ -677,12 +968,874 @@ void Tilemap2D::BakeMergedColliderStrips(
             st.maxX = ox + static_cast<double>(x + runW) * tsX;
             st.minY = oy + static_cast<double>(y) * tsY;
             st.maxY = oy + static_cast<double>(y + runH) * tsY;
-            st.layer = collisionLayer == 0u ? 1u : collisionLayer;
+            st.layer = layerDefault;
             st.mask = 0xFFFFFFFFu;
             st.oneWay = oneWayPlatform;
+            st.shapeKind = 0u;
             outStrips.push_back(st);
         }
     }
+}
+
+} // namespace
+
+int Tilemap2D::Compute4BitNeighborMask(int layerIdx, int tx, int ty) const noexcept {
+    return Compute4BitNeighborMaskGrid(EffectiveLayerCells(layerIdx), width, height, tx, ty);
+}
+
+int Tilemap2D::Compute8BitWangMask(int layerIdx, int tx, int ty) const noexcept {
+    return Compute8BitWangMaskGrid(EffectiveLayerCells(layerIdx), width, height, tx, ty);
+}
+
+void Tilemap2D::RecomputeAutoTilesInRect(int layerIdx, int x0, int y0, int x1, int y1, int terrainBaseTileId) {
+    RecomputeAutoTilesInRectGrid(EffectiveLayerCells(layerIdx), width, height, x0, y0, x1, y1, terrainBaseTileId);
+    if (layerIdx <= 0) {
+        SyncLegacyCellsFromLayer0();
+    }
+}
+
+void Tilemap2D::PaintAutoTile(int layerIdx, int tx, int ty, int terrainBaseTileId) {
+    if (width <= 0 || height <= 0 || tx < 0 || tx >= width || ty < 0 || ty >= height) return;
+    auto& grid = EffectiveLayerCells(layerIdx);
+    const std::size_t idx = static_cast<std::size_t>(ty * width + tx);
+    if (idx >= grid.size()) return;
+    grid[idx] = terrainBaseTileId <= 0 ? 0 : terrainBaseTileId;
+    RecomputeAutoTilesInRect(layerIdx, tx - 1, ty - 1, tx + 1, ty + 1, std::max(1, terrainBaseTileId));
+}
+
+bool Tilemap2D::ApplyChunkPatch(
+    int layerIdx,
+    int chunkX,
+    int chunkY,
+    int chunkSize,
+    const int* chunkCells,
+    std::size_t count) {
+    const bool touched = ApplyChunkPatchGrid(
+        EffectiveLayerCells(layerIdx), width, height, autoTileEnabled, chunkX, chunkY, chunkSize, chunkCells, count);
+    if (touched && layerIdx <= 0) {
+        SyncLegacyCellsFromLayer0();
+    }
+    return touched;
+}
+
+void Tilemap2D::BakeMergedColliderStrips(
+    std::uint64_t ownerEntityId,
+    const FloatTransform3D& worldTr,
+    std::vector<TileColliderStrip2D>& outStrips,
+    const TextureImportMetadata* tilesetMeta) const {
+    BakeMergedColliderStripsGrid(
+        EffectiveLayerCells(0), width, height, tileSize, collisionEnabled, oneWayPlatform, collisionLayer,
+        ownerEntityId, worldTr, outStrips, tilesetMeta);
+}
+
+void TilemapGrid::CellToLocalXY(int tx, int ty, float& outX, float& outY) const noexcept {
+    const float cw = EffectiveCellW();
+    const float ch = EffectiveCellH();
+    switch (static_cast<TileGridShape>(gridShape)) {
+    case TileGridShape::IsometricDiamond:
+        outX = static_cast<float>(tx - ty) * (cw * 0.5f);
+        outY = static_cast<float>(tx + ty) * (ch * 0.5f);
+        break;
+    case TileGridShape::IsometricStaggered:
+        outX = (static_cast<float>(tx) + ((ty & 1) ? 0.5f : 0.0f) + 0.5f) * cw;
+        outY = (static_cast<float>(ty) + 0.5f) * (ch * 0.5f);
+        break;
+    case TileGridShape::HexPointy:
+        outX = (static_cast<float>(tx) + ((ty & 1) ? 0.5f : 0.0f) + 0.5f) * cw;
+        outY = (static_cast<float>(ty) + 0.5f) * (ch * 0.75f);
+        break;
+    case TileGridShape::HexFlat:
+        outX = (static_cast<float>(tx) + 0.5f) * (cw * 0.75f);
+        outY = (static_cast<float>(ty) + ((tx & 1) ? 0.5f : 0.0f) + 0.5f) * ch;
+        break;
+    case TileGridShape::Rectangle:
+    default:
+        outX = (static_cast<float>(tx) + 0.5f) * cw;
+        outY = (static_cast<float>(ty) + 0.5f) * ch;
+        break;
+    }
+}
+
+void TilemapGrid::LocalXYToCell(float lx, float ly, int& outTx, int& outTy) const noexcept {
+    const float cw = EffectiveCellW();
+    const float ch = EffectiveCellH();
+    switch (static_cast<TileGridShape>(gridShape)) {
+    case TileGridShape::IsometricDiamond: {
+        const float halfW = std::max(1e-4f, cw * 0.5f);
+        const float halfH = std::max(1e-4f, ch * 0.5f);
+        const float fx = 0.5f * (lx / halfW + ly / halfH);
+        const float fy = 0.5f * (ly / halfH - lx / halfW);
+        outTx = static_cast<int>(std::lround(fx));
+        outTy = static_cast<int>(std::lround(fy));
+        break;
+    }
+    case TileGridShape::IsometricStaggered: {
+        const int row = static_cast<int>(std::floor(ly / std::max(1e-4f, ch * 0.5f)));
+        const float offX = (row & 1) ? (0.5f * cw) : 0.0f;
+        outTx = static_cast<int>(std::floor((lx - offX) / cw));
+        outTy = row;
+        break;
+    }
+    case TileGridShape::HexPointy: {
+        const int row = static_cast<int>(std::floor(ly / std::max(1e-4f, ch * 0.75f)));
+        const float offX = (row & 1) ? (0.5f * cw) : 0.0f;
+        outTx = static_cast<int>(std::floor((lx - offX) / cw));
+        outTy = row;
+        break;
+    }
+    case TileGridShape::HexFlat: {
+        const int col = static_cast<int>(std::floor(lx / std::max(1e-4f, cw * 0.75f)));
+        const float offY = (col & 1) ? (0.5f * ch) : 0.0f;
+        outTx = col;
+        outTy = static_cast<int>(std::floor((ly - offY) / ch));
+        break;
+    }
+    case TileGridShape::Rectangle:
+    default:
+        outTx = static_cast<int>(std::floor(lx / cw));
+        outTy = static_cast<int>(std::floor(ly / ch));
+        break;
+    }
+}
+
+int TilemapLayerComponent::GetCell(int tx, int ty, int effWidth, int effHeight) const noexcept {
+    if (!chunks.empty()) {
+        const int cx = FloorDiv16(tx);
+        const int cy = FloorDiv16(ty);
+        const auto it = chunks.find(PackChunkKey(cx, cy));
+        if (it != chunks.end()) {
+            const int lx = FloorMod16(tx);
+            const int ly = FloorMod16(ty);
+            return it->second.tileIds[static_cast<std::size_t>(ly * TileChunk16::kDim + lx)];
+        }
+        if (chunks.size() > 0u && cells.empty()) return 0;
+    }
+    if (effWidth > 0 && effHeight > 0 && tx >= 0 && tx < effWidth && ty >= 0 && ty < effHeight) {
+        const std::size_t idx = static_cast<std::size_t>(ty * effWidth + tx);
+        return idx < cells.size() ? cells[idx] : 0;
+    }
+    return 0;
+}
+
+std::uint32_t TilemapLayerComponent::GetCellFlags(int tx, int ty) const noexcept {
+    if (chunks.empty()) return 0u;
+    const auto it = chunks.find(PackChunkKey(FloorDiv16(tx), FloorDiv16(ty)));
+    if (it == chunks.end()) return 0u;
+    const int lx = FloorMod16(tx);
+    const int ly = FloorMod16(ty);
+    return it->second.flags[static_cast<std::size_t>(ly * TileChunk16::kDim + lx)];
+}
+
+int TilemapLayerComponent::GetCellElevation(int tx, int ty) const noexcept {
+    return TileCellFlagBits::Elevation(GetCellFlags(tx, ty));
+}
+
+void TilemapLayerComponent::SetCell(int tx, int ty, int tileId, std::uint32_t cellFlags, int effWidth, int effHeight) {
+    if (chunks.empty() && !cells.empty() && effWidth > 0 && effHeight > 0) {
+        SyncChunksFromDenseCells(effWidth, effHeight);
+    }
+    const int cx = FloorDiv16(tx);
+    const int cy = FloorDiv16(ty);
+    const std::uint64_t key = PackChunkKey(cx, cy);
+    const int lx = FloorMod16(tx);
+    const int ly = FloorMod16(ty);
+    const std::size_t slot = static_cast<std::size_t>(ly * TileChunk16::kDim + lx);
+    if (tileId == 0 && cellFlags == 0u) {
+        auto it = chunks.find(key);
+        if (it != chunks.end()) {
+            it->second.tileIds[slot] = 0;
+            it->second.flags[slot] = 0u;
+            if (it->second.IsEmpty()) chunks.erase(it);
+        }
+    } else {
+        TileChunk16& ch = chunks[key];
+        ch.cx = cx;
+        ch.cy = cy;
+        ch.tileIds[slot] = tileId;
+        ch.flags[slot] = cellFlags;
+    }
+    if (effWidth > 0 && effHeight > 0 && tx >= 0 && tx < effWidth && ty >= 0 && ty < effHeight) {
+        const std::size_t need = static_cast<std::size_t>(effWidth) * static_cast<std::size_t>(effHeight);
+        if (cells.size() < need) cells.resize(need, 0);
+        cells[static_cast<std::size_t>(ty * effWidth + tx)] = tileId;
+    }
+}
+
+void TilemapLayerComponent::SetCellElevation(int tx, int ty, int elevation, int effWidth, int effHeight) {
+    const int curId = GetCell(tx, ty, effWidth, effHeight);
+    const std::uint32_t curFlags = GetCellFlags(tx, ty);
+    const std::uint32_t nextFlags = TileCellFlagBits::PackWithNav(
+        TileCellFlagBits::FlipH(curFlags),
+        TileCellFlagBits::FlipV(curFlags),
+        TileCellFlagBits::Rot90(curFlags),
+        elevation,
+        TileCellFlagBits::SourceId(curFlags),
+        static_cast<int>(TileCellFlagBits::NavShape(curFlags)),
+        TileCellFlagBits::NavInvert(curFlags));
+    SetCell(tx, ty, curId, nextFlags, effWidth, effHeight);
+}
+
+void TilemapLayerComponent::SetCellNavPolygon(int tx, int ty, bool invert, std::vector<float> normVerts) {
+    if (normVerts.size() < 6u) {
+        ClearCellNavPolygon(tx, ty);
+        return;
+    }
+    for (float& v : normVerts) v = std::clamp(v, 0.0f, 1.0f);
+    TileNavCellPolygon p{};
+    p.invert = invert;
+    p.normVerts = std::move(normVerts);
+    cellPolygons[PackChunkKey(tx, ty)] = std::move(p);
+}
+
+void TilemapLayerComponent::ClearCellNavPolygon(int tx, int ty) {
+    cellPolygons.erase(PackChunkKey(tx, ty));
+}
+
+bool TilemapLayerComponent::GetCellNavPolygon(
+    int tx,
+    int ty,
+    int effWidth,
+    int effHeight,
+    std::vector<FloatVec2>& outNormPoly,
+    bool& outInvert) const {
+    outNormPoly.clear();
+    outInvert = false;
+    const int tid = GetCell(tx, ty, effWidth, effHeight);
+    if (tid <= 0) return false;
+
+    const std::uint32_t fl = GetCellFlags(tx, ty);
+    const TileNavShape shape = TileCellFlagBits::NavShape(fl);
+    outInvert = TileCellFlagBits::NavInvert(fl);
+
+    if (const auto pit = cellPolygons.find(PackChunkKey(tx, ty));
+        pit != cellPolygons.end() && pit->second.normVerts.size() >= 6u) {
+        outInvert = pit->second.invert || outInvert;
+        const auto& nv = pit->second.normVerts;
+        outNormPoly.reserve(nv.size() / 2u);
+        for (std::size_t i = 0u; i + 1u < nv.size(); i += 2u) {
+            outNormPoly.push_back(FloatVec2{std::clamp(nv[i], 0.0f, 1.0f), std::clamp(nv[i + 1u], 0.0f, 1.0f)});
+        }
+        return true;
+    }
+
+    switch (shape) {
+    case TileNavShape::Tri:
+        outNormPoly = {{0.0f, 0.0f}, {1.0f, 0.0f}, {0.0f, 1.0f}};
+        break;
+    case TileNavShape::Half:
+        outNormPoly = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.5f}, {0.0f, 0.5f}};
+        break;
+    case TileNavShape::Chamfer:
+        outNormPoly = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 0.5f}, {0.5f, 1.0f}, {0.0f, 1.0f}};
+        break;
+    case TileNavShape::Diamond:
+        outNormPoly = {{0.5f, 0.0f}, {1.0f, 0.5f}, {0.5f, 1.0f}, {0.0f, 0.5f}};
+        break;
+    case TileNavShape::Full:
+    case TileNavShape::CustomPolygon:
+    default:
+        outNormPoly = {{0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 1.0f}};
+        break;
+    }
+
+    const bool fh = TileCellFlagBits::FlipH(fl);
+    const bool fv = TileCellFlagBits::FlipV(fl);
+    const int r90 = static_cast<int>(TileCellFlagBits::Rot90(fl) & 3u);
+    for (FloatVec2& p : outNormPoly) {
+        if (fh) p.x = 1.0f - p.x;
+        if (fv) p.y = 1.0f - p.y;
+        for (int r = 0; r < r90; ++r) {
+            const float ox = p.x;
+            const float oy = p.y;
+            p.x = oy;
+            p.y = 1.0f - ox;
+        }
+    }
+    return true;
+}
+
+bool TilemapLayerComponent::IsCellLocalPointWalkable(
+    int tx, int ty, int effWidth, int effHeight, float u, float v) const noexcept {
+    if (u < -1e-4f || u > 1.0001f || v < -1e-4f || v > 1.0001f) return false;
+    const int tid = GetCell(tx, ty, effWidth, effHeight);
+    if (tid <= 0) return false;
+    const std::uint32_t fl = GetCellFlags(tx, ty);
+    if (TileCellFlagBits::NavShape(fl) == TileNavShape::Full &&
+        !TileCellFlagBits::NavInvert(fl) &&
+        cellPolygons.find(PackChunkKey(tx, ty)) == cellPolygons.end()) {
+        return true;
+    }
+    std::vector<FloatVec2> poly;
+    bool invert = false;
+    if (!GetCellNavPolygon(tx, ty, effWidth, effHeight, poly, invert) || poly.size() < 3u) {
+        return false;
+    }
+    bool inside = false;
+    const std::size_t n = poly.size();
+    for (std::size_t i = 0u, j = n - 1u; i < n; j = i++) {
+        const float xi = poly[i].x, yi = poly[i].y;
+        const float xj = poly[j].x, yj = poly[j].y;
+        const float dx = xj - xi, dy = yj - yi;
+        const float len2 = dx * dx + dy * dy;
+        if (len2 > 1e-8f) {
+            const float t = std::clamp(((u - xi) * dx + (v - yi) * dy) / len2, 0.0f, 1.0f);
+            const float px = xi + t * dx - u;
+            const float py = yi + t * dy - v;
+            if (px * px + py * py <= 1e-5f) {
+                inside = true;
+                break;
+            }
+        }
+        const bool intersect = ((yi > v) != (yj > v)) &&
+            (u < (xj - xi) * (v - yi) / ((yj - yi) + 1e-9f) + xi);
+        if (intersect) inside = !inside;
+    }
+    return invert ? !inside : inside;
+}
+
+bool TilemapLayerComponent::IsCellEdgePassable(
+    int tx, int ty, int effWidth, int effHeight, int dx, int dy) const noexcept {
+    const int tid = GetCell(tx, ty, effWidth, effHeight);
+    if (tid <= 0) return false;
+    const std::uint32_t fl = GetCellFlags(tx, ty);
+    if (TileCellFlagBits::NavShape(fl) == TileNavShape::Full &&
+        !TileCellFlagBits::NavInvert(fl) &&
+        cellPolygons.find(PackChunkKey(tx, ty)) == cellPolygons.end()) {
+        return true;
+    }
+    if (dx != 0 && dy != 0) {
+        const float cu = (dx > 0) ? 0.90f : 0.10f;
+        const float cv = (dy > 0) ? 0.90f : 0.10f;
+        return IsCellLocalPointWalkable(tx, ty, effWidth, effHeight, cu, cv) ||
+               IsCellLocalPointWalkable(tx, ty, effWidth, effHeight, 0.5f, 0.5f);
+    }
+    static constexpr float kSamples[3] = {0.22f, 0.50f, 0.78f};
+    if (dx != 0) {
+        const float eu = (dx > 0) ? 0.96f : 0.04f;
+        for (float sv : kSamples) {
+            if (IsCellLocalPointWalkable(tx, ty, effWidth, effHeight, eu, sv)) return true;
+        }
+        return false;
+    }
+    if (dy != 0) {
+        const float ev = (dy > 0) ? 0.96f : 0.04f;
+        for (float su : kSamples) {
+            if (IsCellLocalPointWalkable(tx, ty, effWidth, effHeight, su, ev)) return true;
+        }
+        return false;
+    }
+    return true;
+}
+
+FloatVec2 TilemapLayerComponent::GetCellWalkableCentroid(
+    int tx, int ty, int effWidth, int effHeight) const noexcept {
+    const int tid = GetCell(tx, ty, effWidth, effHeight);
+    if (tid <= 0) return FloatVec2{0.5f, 0.5f};
+    const std::uint32_t fl = GetCellFlags(tx, ty);
+    if (TileCellFlagBits::NavShape(fl) == TileNavShape::Full &&
+        !TileCellFlagBits::NavInvert(fl) &&
+        cellPolygons.find(PackChunkKey(tx, ty)) == cellPolygons.end()) {
+        return FloatVec2{0.5f, 0.5f};
+    }
+    float sx = 0.0f, sy = 0.0f;
+    int cnt = 0;
+    for (int iy = 0; iy < 5; ++iy) {
+        for (int ix = 0; ix < 5; ++ix) {
+            const float u = 0.1f + 0.2f * static_cast<float>(ix);
+            const float v = 0.1f + 0.2f * static_cast<float>(iy);
+            if (IsCellLocalPointWalkable(tx, ty, effWidth, effHeight, u, v)) {
+                sx += u;
+                sy += v;
+                ++cnt;
+            }
+        }
+    }
+    if (cnt > 0) {
+        return FloatVec2{sx / static_cast<float>(cnt), sy / static_cast<float>(cnt)};
+    }
+    return FloatVec2{0.5f, 0.5f};
+}
+
+void TilemapLayerComponent::SyncChunksFromDenseCells(int effWidth, int effHeight) {
+    if (effWidth <= 0 || effHeight <= 0 || cells.empty()) return;
+    for (int ty = 0; ty < effHeight; ++ty) {
+        for (int tx = 0; tx < effWidth; ++tx) {
+            const std::size_t idx = static_cast<std::size_t>(ty * effWidth + tx);
+            if (idx >= cells.size()) break;
+            const int tid = cells[idx];
+            if (tid == 0) continue;
+            const int cx = FloorDiv16(tx);
+            const int cy = FloorDiv16(ty);
+            TileChunk16& ch = chunks[PackChunkKey(cx, cy)];
+            ch.cx = cx;
+            ch.cy = cy;
+            ch.tileIds[static_cast<std::size_t>(FloorMod16(ty) * TileChunk16::kDim + FloorMod16(tx))] = tid;
+        }
+    }
+}
+
+bool TilemapLayerComponent::ComputeChunkBounds(int effWidth, int effHeight, int& outMinTx, int& outMinTy, int& outMaxTx, int& outMaxTy) const noexcept {
+    if (!chunks.empty()) {
+        bool any = false;
+        int minX = 0, minY = 0, maxX = 0, maxY = 0;
+        for (const auto& [_, ch] : chunks) {
+            if (ch.IsEmpty()) continue;
+            const int bx = ch.cx * TileChunk16::kDim;
+            const int by = ch.cy * TileChunk16::kDim;
+            for (int ly = 0; ly < TileChunk16::kDim; ++ly) {
+                for (int lx = 0; lx < TileChunk16::kDim; ++lx) {
+                    if (ch.tileIds[static_cast<std::size_t>(ly * TileChunk16::kDim + lx)] <= 0) continue;
+                    const int gx = bx + lx;
+                    const int gy = by + ly;
+                    if (!any) {
+                        minX = maxX = gx;
+                        minY = maxY = gy;
+                        any = true;
+                    } else {
+                        minX = std::min(minX, gx);
+                        maxX = std::max(maxX, gx);
+                        minY = std::min(minY, gy);
+                        maxY = std::max(maxY, gy);
+                    }
+                }
+            }
+        }
+        if (any) {
+            outMinTx = minX;
+            outMinTy = minY;
+            outMaxTx = maxX;
+            outMaxTy = maxY;
+            return true;
+        }
+    }
+    if (effWidth > 0 && effHeight > 0 && !cells.empty()) {
+        outMinTx = 0;
+        outMinTy = 0;
+        outMaxTx = effWidth - 1;
+        outMaxTy = effHeight - 1;
+        return true;
+    }
+    return false;
+}
+
+void TilemapLayerComponent::RecomputeTerrainInRect(
+    int effWidth,
+    int effHeight,
+    int x0,
+    int y0,
+    int x1,
+    int y1,
+    int tsetId,
+    int centerTerrainId,
+    const TileSetAsset* tileSet) {
+    if (!tileSet) {
+        RecomputeAutoTilesInRect(effWidth, effHeight, x0, y0, x1, y1, std::max(1, centerTerrainId + 1));
+        return;
+    }
+    const int minX = std::min(x0, x1);
+    const int maxX = std::max(x0, x1);
+    const int minY = std::min(y0, y1);
+    const int maxY = std::max(y0, y1);
+    auto terrainOfCell = [&](int gx, int gy) -> int {
+        const int cid = GetCell(gx, gy, effWidth, effHeight);
+        if (cid <= 0) return -1;
+        if (const auto* td = tileSet->FindTile(cid)) {
+            if (td->terrainSetId == tsetId && td->terrainId >= 0) return td->terrainId;
+        }
+        return centerTerrainId;
+    };
+    auto elevOfCell = [&](int gx, int gy) -> int {
+        const int flElev = GetCellElevation(gx, gy);
+        if (flElev != 0) return flElev;
+        const int cid = GetCell(gx, gy, effWidth, effHeight);
+        if (cid > 0) {
+            if (const auto* td = tileSet->FindTile(cid)) return td->elevation;
+        }
+        return 0;
+    };
+
+    for (int gy = minY; gy <= maxY; ++gy) {
+        for (int gx = minX; gx <= maxX; ++gx) {
+            const int curId = GetCell(gx, gy, effWidth, effHeight);
+            if (curId <= 0) continue;
+            const int cTerr = terrainOfCell(gx, gy);
+            if (cTerr < 0) continue;
+            // Order: NW, N, NE, W, C, E, SW, S, SE (y-up)
+            static constexpr int kDx[9] = {-1, 0, 1, -1, 0, 1, -1, 0, 1};
+            static constexpr int kDy[9] = {1, 1, 1, 0, 0, 0, -1, -1, -1};
+            std::array<int, 9> nt{};
+            std::array<int, 9> ne{};
+            for (int k = 0; k < 9; ++k) {
+                nt[static_cast<std::size_t>(k)] = terrainOfCell(gx + kDx[k], gy + kDy[k]);
+                ne[static_cast<std::size_t>(k)] = elevOfCell(gx + kDx[k], gy + kDy[k]);
+            }
+            const std::uint32_t seedHash =
+                static_cast<std::uint32_t>(gx * 73856093) ^ static_cast<std::uint32_t>(gy * 19349663);
+            const auto solved = tileSet->SolveTerrainCell(tsetId, cTerr, nt, ne, seedHash);
+            if (solved.tileId > 0) {
+                const std::uint32_t oldFlags = GetCellFlags(gx, gy);
+                const int curElev = TileCellFlagBits::Elevation(oldFlags);
+                const std::uint32_t nextFlags = TileCellFlagBits::Pack(
+                    solved.flipH, solved.flipV, solved.rot90, curElev, TileCellFlagBits::SourceId(oldFlags));
+                SetCell(gx, gy, solved.tileId, nextFlags, effWidth, effHeight);
+            }
+        }
+    }
+}
+
+void TilemapLayerComponent::DeriveFromVisualLayers(
+    int effWidth,
+    int effHeight,
+    const std::vector<const TilemapLayerComponent*>& visualLayers,
+    const TileSetAsset* tileSet,
+    const TextureImportMetadata* legacyMeta) {
+    cells.clear();
+    chunks.clear();
+    cellPolygons.clear();
+    if (effWidth > 0 && effHeight > 0) {
+        const std::size_t total = static_cast<std::size_t>(effWidth) * static_cast<std::size_t>(effHeight);
+        cells.assign(total, 0);
+    }
+
+    // Collect union of all active chunk keys across visual layers (plus dense bounds if any layer uses dense cells)
+    std::vector<std::pair<int, int>> targetChunks;
+    auto pushChunkKey = [&](int cx, int cy) {
+        for (const auto& existing : targetChunks) {
+            if (existing.first == cx && existing.second == cy) return;
+        }
+        targetChunks.emplace_back(cx, cy);
+    };
+    for (const auto* vl : visualLayers) {
+        if (!vl) continue;
+        if (!vl->chunks.empty()) {
+            for (const auto& [k, ch] : vl->chunks) {
+                (void)k;
+                if (!ch.IsEmpty()) pushChunkKey(ch.cx, ch.cy);
+            }
+        } else if (!vl->cells.empty() && effWidth > 0 && effHeight > 0) {
+            const int maxCx = FloorDiv16(effWidth - 1);
+            const int maxCy = FloorDiv16(effHeight - 1);
+            for (int cy = 0; cy <= maxCy; ++cy) {
+                for (int cx = 0; cx <= maxCx; ++cx) {
+                    pushChunkKey(cx, cy);
+                }
+            }
+        }
+    }
+
+    const TilemapLayerKind kind = static_cast<TilemapLayerKind>(layerKind);
+    for (const auto& [cx, cy] : targetChunks) {
+        const int bx = cx * TileChunk16::kDim;
+        const int by = cy * TileChunk16::kDim;
+        for (int ly = 0; ly < TileChunk16::kDim; ++ly) {
+            for (int lx = 0; lx < TileChunk16::kDim; ++lx) {
+                const int tx = bx + lx;
+                const int ty = by + ly;
+                int outVal = 0;
+                bool decided = false;
+                for (auto it = visualLayers.rbegin(); it != visualLayers.rend(); ++it) {
+                    const TilemapLayerComponent* vl = *it;
+                    if (!vl) continue;
+                    const int tid = vl->GetCell(tx, ty, effWidth, effHeight);
+                    if (tid <= 0) continue;
+                    int cellElev = vl->GetCellElevation(tx, ty);
+                    bool walkable = true;
+                    bool buildable = true;
+                    bool solidCol = false;
+                    bool oneWay = vl->oneWayPlatform;
+                    bool isRamp = false;
+                    if (tileSet) {
+                        if (const auto* td = tileSet->FindTile(tid)) {
+                            walkable = td->walkable;
+                            buildable = td->buildable;
+                            oneWay = td->oneWay || oneWay;
+                            isRamp = td->ramp;
+                            if (cellElev == 0) cellElev = td->elevation;
+                            solidCol = (td->collisionKind == TileSetCollisionKind::FullRect ||
+                                        td->collisionKind == TileSetCollisionKind::CustomRect ||
+                                        td->collisionKind == TileSetCollisionKind::SlopeLeft ||
+                                        td->collisionKind == TileSetCollisionKind::SlopeRight ||
+                                        td->collisionKind == TileSetCollisionKind::Polygon ||
+                                        (!td->walkable && td->collisionKind == TileSetCollisionKind::Inherit));
+                        }
+                    } else if (legacyMeta) {
+                        if (const auto* tm = legacyMeta->FindTile(tid)) {
+                            walkable = tm->walkable;
+                            buildable = tm->buildable;
+                            oneWay = tm->oneWay || oneWay;
+                            solidCol = (tm->collisionKind != TileCollisionKind::None &&
+                                        (tm->collisionKind != TileCollisionKind::Inherit || !tm->walkable));
+                        }
+                    } else {
+                        solidCol = true;
+                    }
+                    // Cliff height drop check against adjacent painted neighbors on Visual layer
+                    if (!isRamp && (kind == TilemapLayerKind::Collision || kind == TilemapLayerKind::Navigation)) {
+                        static constexpr int kNb[4][2] = {{0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+                        for (const auto& nb : kNb) {
+                            const int nTid = vl->GetCell(tx + nb[0], ty + nb[1], effWidth, effHeight);
+                            if (nTid <= 0) continue;
+                            int nElev = vl->GetCellElevation(tx + nb[0], ty + nb[1]);
+                            bool nIsRamp = false;
+                            if (tileSet) {
+                                if (const auto* ntd = tileSet->FindTile(nTid)) {
+                                    if (nElev == 0) nElev = ntd->elevation;
+                                    nIsRamp = ntd->ramp;
+                                }
+                            }
+                            if (!nIsRamp && std::abs(cellElev - nElev) > 0) {
+                                walkable = false;
+                                solidCol = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (kind == TilemapLayerKind::Collision) {
+                        outVal = solidCol ? 1 : 0;
+                    } else if (kind == TilemapLayerKind::OneWayPlatform) {
+                        outVal = oneWay ? 1 : 0;
+                    } else if (kind == TilemapLayerKind::Navigation) {
+                        outVal = walkable ? 1 : 0;
+                    } else if (kind == TilemapLayerKind::BuildGrid) {
+                        outVal = buildable ? 1 : 0;
+                    }
+                    decided = true;
+                    break;
+                }
+                if (decided && outVal != 0) {
+                    SetCell(tx, ty, outVal, 0u, effWidth, effHeight);
+                }
+            }
+        }
+    }
+}
+
+void TilemapLayerComponent::ApplyOverrideLayer(int effWidth, int effHeight, const TilemapLayerComponent& overrideLayer) {
+    auto applyOvCell = [&](int gx, int gy, int ov, std::uint32_t ovFlags) {
+        if (ov == 0) return;
+        const std::uint64_t ckey = PackChunkKey(gx, gy);
+        const TileNavShape ovShape = TileCellFlagBits::NavShape(ovFlags);
+        if (ov == 1) {
+            SetCell(gx, gy, 1, ovFlags, effWidth, effHeight);
+            if (const auto pit = overrideLayer.cellPolygons.find(ckey); pit != overrideLayer.cellPolygons.end()) {
+                cellPolygons[ckey] = pit->second;
+            } else {
+                cellPolygons.erase(ckey);
+            }
+            return;
+        }
+        const bool hasCustomPoly = (overrideLayer.cellPolygons.find(ckey) != overrideLayer.cellPolygons.end());
+        if (ovShape == TileNavShape::Full && !hasCustomPoly) {
+            SetCell(gx, gy, 0, 0u, effWidth, effHeight);
+            cellPolygons.erase(ckey);
+        } else {
+            const std::uint32_t invFlags = ovFlags | TileCellFlagBits::kNavInvert;
+            SetCell(gx, gy, 1, invFlags, effWidth, effHeight);
+            if (const auto pit = overrideLayer.cellPolygons.find(ckey); pit != overrideLayer.cellPolygons.end()) {
+                TileNavCellPolygon cp = pit->second;
+                cp.invert = true;
+                cellPolygons[ckey] = std::move(cp);
+            } else {
+                cellPolygons.erase(ckey);
+            }
+        }
+    };
+    if (!overrideLayer.chunks.empty()) {
+        for (const auto& [k, ch] : overrideLayer.chunks) {
+            (void)k;
+            const int bx = ch.cx * TileChunk16::kDim;
+            const int by = ch.cy * TileChunk16::kDim;
+            for (int ly = 0; ly < TileChunk16::kDim; ++ly) {
+                for (int lx = 0; lx < TileChunk16::kDim; ++lx) {
+                    const std::size_t ci = static_cast<std::size_t>(ly * TileChunk16::kDim + lx);
+                    const int ov = ch.tileIds[ci];
+                    if (ov == 0) continue;
+                    applyOvCell(bx + lx, by + ly, ov, ch.flags[ci]);
+                }
+            }
+        }
+    } else if (effWidth > 0 && effHeight > 0) {
+        for (int ty = 0; ty < effHeight; ++ty) {
+            for (int tx = 0; tx < effWidth; ++tx) {
+                const int ov = overrideLayer.GetCell(tx, ty, effWidth, effHeight);
+                if (ov == 0) continue;
+                applyOvCell(tx, ty, ov, overrideLayer.GetCellFlags(tx, ty));
+            }
+        }
+    }
+    for (const auto& [ckey, poly] : overrideLayer.cellPolygons) {
+        const int gx = static_cast<int>(static_cast<std::int32_t>(ckey >> 32u));
+        const int gy = static_cast<int>(static_cast<std::int32_t>(ckey & 0xFFFFFFFFu));
+        if (overrideLayer.GetCell(gx, gy, effWidth, effHeight) == 0 && poly.normVerts.size() >= 6u) {
+            const std::uint32_t f = TileCellFlagBits::PackWithNav(
+                false, false, 0u, 0, 0,
+                static_cast<int>(TileNavShape::CustomPolygon), poly.invert);
+            SetCell(gx, gy, 1, f, effWidth, effHeight);
+            cellPolygons[ckey] = poly;
+        }
+    }
+}
+
+int TilemapLayerComponent::Compute4BitNeighborMask(int effWidth, int effHeight, int tx, int ty) const noexcept {
+    return Compute4BitNeighborMaskGrid(cells, effWidth, effHeight, tx, ty);
+}
+
+int TilemapLayerComponent::Compute8BitWangMask(int effWidth, int effHeight, int tx, int ty) const noexcept {
+    return Compute8BitWangMaskGrid(cells, effWidth, effHeight, tx, ty);
+}
+
+void TilemapLayerComponent::RecomputeAutoTilesInRect(int effWidth, int effHeight, int x0, int y0, int x1, int y1, int terrainBaseTileId) {
+    const std::size_t need = (effWidth > 0 && effHeight > 0)
+        ? static_cast<std::size_t>(effWidth) * static_cast<std::size_t>(effHeight)
+        : 0u;
+    if (cells.size() < need) cells.resize(need, 0);
+    RecomputeAutoTilesInRectGrid(cells, effWidth, effHeight, x0, y0, x1, y1, terrainBaseTileId);
+}
+
+void TilemapLayerComponent::PaintAutoTile(int effWidth, int effHeight, int tx, int ty, int terrainBaseTileId) {
+    if (effWidth <= 0 || effHeight <= 0 || tx < 0 || tx >= effWidth || ty < 0 || ty >= effHeight) return;
+    const std::size_t need = static_cast<std::size_t>(effWidth) * static_cast<std::size_t>(effHeight);
+    if (cells.size() < need) cells.resize(need, 0);
+    const std::size_t idx = static_cast<std::size_t>(ty * effWidth + tx);
+    if (idx >= cells.size()) return;
+    cells[idx] = terrainBaseTileId <= 0 ? 0 : terrainBaseTileId;
+    RecomputeAutoTilesInRect(effWidth, effHeight, tx - 1, ty - 1, tx + 1, ty + 1, std::max(1, terrainBaseTileId));
+}
+
+bool TilemapLayerComponent::ApplyChunkPatch(
+    int effWidth,
+    int effHeight,
+    int chunkX,
+    int chunkY,
+    int chunkSize,
+    const int* chunkCells,
+    std::size_t count) {
+    return ApplyChunkPatchGrid(cells, effWidth, effHeight, autoTileEnabled, chunkX, chunkY, chunkSize, chunkCells, count);
+}
+
+void TilemapLayerComponent::BakeMergedColliderStrips(
+    std::uint64_t ownerEntityId,
+    int effWidth,
+    int effHeight,
+    float effTileSize,
+    const FloatTransform3D& worldTr,
+    std::vector<TileColliderStrip2D>& outStrips,
+    const TextureImportMetadata* tilesetMeta,
+    const TileSetAsset* tileSetAsset,
+    const TilemapGrid* parentGrid) const {
+    if (tileSetAsset && !tileSetAsset->tiles.empty()) {
+        outStrips.clear();
+        if (!collisionEnabled || effTileSize <= 0.0f) return;
+        int minTx = 0, minTy = 0, maxTx = effWidth - 1, maxTy = effHeight - 1;
+        if (!chunks.empty()) {
+            if (!ComputeChunkBounds(effWidth, effHeight, minTx, minTy, maxTx, maxTy)) return;
+        } else if (effWidth <= 0 || effHeight <= 0 || cells.empty()) {
+            return;
+        }
+        const int spanW = std::max(1, maxTx - minTx + 1);
+        const int spanH = std::max(1, maxTy - minTy + 1);
+        const float cellW = parentGrid ? parentGrid->EffectiveCellW() : effTileSize;
+        const float cellH = parentGrid ? parentGrid->EffectiveCellH() : effTileSize;
+        const double tsX = static_cast<double>(cellW) * std::max(0.01, static_cast<double>(std::fabs(worldTr.scale.x)));
+        const double tsY = static_cast<double>(cellH) * std::max(0.01, static_cast<double>(std::fabs(worldTr.scale.y)));
+        const double ox = static_cast<double>(worldTr.position.x);
+        const double oy = static_cast<double>(worldTr.position.y);
+        const std::uint32_t layerDefault = collisionLayer == 0u ? 1u : collisionLayer;
+        std::vector<std::uint8_t> visited(static_cast<std::size_t>(spanW) * static_cast<std::size_t>(spanH), 0u);
+
+        for (int ty = minTy; ty <= maxTy; ++ty) {
+            for (int tx = minTx; tx <= maxTx; ++tx) {
+                const int tid = GetCell(tx, ty, effWidth, effHeight);
+                if (tid <= 0) continue;
+                const TileSetTileDef* td = tileSetAsset->FindTile(tid);
+                if (!td) continue;
+                const std::size_t vIdx = static_cast<std::size_t>((ty - minTy) * spanW + (tx - minTx));
+                if (td->collisionKind == TileSetCollisionKind::None) {
+                    visited[vIdx] = 1u;
+                    continue;
+                }
+                const bool effOneWay = td->oneWay || oneWayPlatform;
+                const std::uint32_t effLayer = td->collisionLayer != 0u ? td->collisionLayer : layerDefault;
+                const bool customBox = (td->collisionKind == TileSetCollisionKind::CustomRect);
+                const bool customSlope = (td->collisionKind == TileSetCollisionKind::SlopeLeft ||
+                                          td->collisionKind == TileSetCollisionKind::SlopeRight ||
+                                          td->collisionKind == TileSetCollisionKind::Polygon);
+                if (customBox || customSlope || effOneWay != oneWayPlatform || effLayer != layerDefault ||
+                    (parentGrid && parentGrid->gridShape != 0)) {
+                    visited[vIdx] = 1u;
+                    float lx = 0.0f, ly = 0.0f;
+                    if (parentGrid && parentGrid->gridShape != 0) {
+                        parentGrid->CellToLocalXY(tx, ty, lx, ly);
+                    } else {
+                        lx = (static_cast<float>(tx) + 0.5f) * cellW;
+                        ly = (static_cast<float>(ty) + 0.5f) * cellH;
+                    }
+                    double bx = 0.0, by = 0.0, bw = 1.0, bh = 1.0;
+                    if (customBox) {
+                        bx = std::clamp(static_cast<double>(td->colBox[0]), 0.0, 1.0);
+                        by = std::clamp(static_cast<double>(td->colBox[1]), 0.0, 1.0);
+                        bw = std::clamp(static_cast<double>(td->colBox[2]), 0.05, 1.0 - bx);
+                        bh = std::clamp(static_cast<double>(td->colBox[3]), 0.05, 1.0 - by);
+                    }
+                    TileColliderStrip2D st{};
+                    st.ownerEntityId = ownerEntityId;
+                    st.minX = ox + (static_cast<double>(lx) / cellW - 0.5 + bx) * tsX;
+                    st.maxX = ox + (static_cast<double>(lx) / cellW - 0.5 + bx + bw) * tsX;
+                    st.minY = oy + (static_cast<double>(ly) / cellH - 0.5 + by) * tsY;
+                    st.maxY = oy + (static_cast<double>(ly) / cellH - 0.5 + by + bh) * tsY;
+                    st.layer = effLayer;
+                    st.mask = 0xFFFFFFFFu;
+                    st.oneWay = effOneWay;
+                    if (td->collisionKind == TileSetCollisionKind::SlopeLeft) st.shapeKind = 1u;
+                    else if (td->collisionKind == TileSetCollisionKind::SlopeRight) st.shapeKind = 2u;
+                    else if (td->collisionKind == TileSetCollisionKind::Polygon) st.shapeKind = 3u;
+                    outStrips.push_back(st);
+                }
+            }
+        }
+        auto isSolid = [&](int x, int y) noexcept -> bool {
+            const std::size_t vIdx = static_cast<std::size_t>((y - minTy) * spanW + (x - minTx));
+            return vIdx < visited.size() && visited[vIdx] == 0u && GetCell(x, y, effWidth, effHeight) > 0;
+        };
+        for (int ty = minTy; ty <= maxTy; ++ty) {
+            for (int tx = minTx; tx <= maxTx; ++tx) {
+                if (!isSolid(tx, ty)) continue;
+                int runW = 1;
+                while (tx + runW <= maxTx && isSolid(tx + runW, ty)) ++runW;
+                int runH = 1;
+                if (!oneWayPlatform) {
+                    while (ty + runH <= maxTy) {
+                        bool fullRow = true;
+                        for (int kx = 0; kx < runW; ++kx) {
+                            if (!isSolid(tx + kx, ty + runH)) { fullRow = false; break; }
+                        }
+                        if (!fullRow) break;
+                        ++runH;
+                    }
+                }
+                for (int dy = 0; dy < runH; ++dy) {
+                    for (int dx = 0; dx < runW; ++dx) {
+                        visited[static_cast<std::size_t>((ty - minTy + dy) * spanW + (tx - minTx + dx))] = 1u;
+                    }
+                }
+                TileColliderStrip2D st{};
+                st.ownerEntityId = ownerEntityId;
+                st.minX = ox + static_cast<double>(tx) * tsX;
+                st.maxX = ox + static_cast<double>(tx + runW) * tsX;
+                st.minY = oy + static_cast<double>(ty) * tsY;
+                st.maxY = oy + static_cast<double>(ty + runH) * tsY;
+                st.layer = layerDefault;
+                st.mask = 0xFFFFFFFFu;
+                st.oneWay = oneWayPlatform;
+                st.shapeKind = 0u;
+                outStrips.push_back(st);
+            }
+        }
+        return;
+    }
+    BakeMergedColliderStripsGrid(
+        cells, effWidth, effHeight, effTileSize, collisionEnabled, oneWayPlatform, collisionLayer,
+        ownerEntityId, worldTr, outStrips, tilesetMeta);
 }
 
 void FloatTransform3D::ToQuaternion(float& qx, float& qy, float& qz, float& qw) const noexcept {
@@ -971,9 +2124,34 @@ bool SceneDocument::AddComponentByName(EntityRecord& entity, std::string_view co
         entity.sprite2D.emplace();
         return true;
     }
+    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") {
+        if (entity.animatedSprite2D.has_value()) return false;
+        entity.animatedSprite2D.emplace();
+        return true;
+    }
+    if (componentName == "AnimationPlayer") {
+        if (entity.animationPlayer.has_value()) return false;
+        entity.animationPlayer.emplace();
+        return true;
+    }
+    if (componentName == "AnimationTree") {
+        if (entity.animationTree.has_value()) return false;
+        entity.animationTree.emplace();
+        return true;
+    }
     if (componentName == "Tilemap2D") {
         if (entity.tilemap2D.has_value()) return false;
         entity.tilemap2D.emplace();
+        return true;
+    }
+    if (componentName == "TilemapGrid") {
+        if (entity.tilemapGrid.has_value()) return false;
+        entity.tilemapGrid.emplace();
+        return true;
+    }
+    if (componentName == "TilemapLayer") {
+        if (entity.tilemapLayer.has_value()) return false;
+        entity.tilemapLayer.emplace();
         return true;
     }
     if (componentName == "MeshRenderer3D" || componentName == "Mesh3D") {
@@ -1001,9 +2179,9 @@ bool SceneDocument::AddComponentByName(EntityRecord& entity, std::string_view co
         entity.worldEnvironment.emplace();
         return true;
     }
-    if (componentName == "Collider2D" || componentName == "Collider2DData") {
-        if (entity.collider2D.has_value()) return false;
-        entity.collider2D.emplace();
+    if (componentName == "Collision2D" || componentName == "Collider2D" || componentName == "Collider2DData") {
+        if (entity.collision2D.has_value()) return false;
+        entity.collision2D.emplace();
         return true;
     }
     if (componentName == "Collider3D" || componentName == "Collider3DData") {
@@ -1044,6 +2222,16 @@ bool SceneDocument::AddComponentByName(EntityRecord& entity, std::string_view co
     if (componentName == "MotionScene" || componentName == "MotionActor2D") {
         if (entity.motionScene.has_value()) return false;
         entity.motionScene.emplace();
+        return true;
+    }
+    if (componentName == "Animator2D" || componentName == "Animator2DData") {
+        if (entity.animator2D.has_value()) return false;
+        entity.animator2D.emplace();
+        return true;
+    }
+    if (componentName == "Socket2D" || componentName == "SocketMount" || componentName == "SocketAttachment") {
+        if (entity.socket2D.has_value()) return false;
+        entity.socket2D.emplace();
         return true;
     }
     if (componentName == "CharacterBody2D" || componentName == "CharacterBody2DData") {
@@ -1095,9 +2283,34 @@ bool SceneDocument::RemoveComponentByName(EntityRecord& entity, std::string_view
         entity.sprite2D.reset();
         return true;
     }
+    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") {
+        if (!entity.animatedSprite2D.has_value()) return false;
+        entity.animatedSprite2D.reset();
+        return true;
+    }
+    if (componentName == "AnimationPlayer") {
+        if (!entity.animationPlayer.has_value()) return false;
+        entity.animationPlayer.reset();
+        return true;
+    }
+    if (componentName == "AnimationTree") {
+        if (!entity.animationTree.has_value()) return false;
+        entity.animationTree.reset();
+        return true;
+    }
     if (componentName == "Tilemap2D") {
         if (!entity.tilemap2D.has_value()) return false;
         entity.tilemap2D.reset();
+        return true;
+    }
+    if (componentName == "TilemapGrid") {
+        if (!entity.tilemapGrid.has_value()) return false;
+        entity.tilemapGrid.reset();
+        return true;
+    }
+    if (componentName == "TilemapLayer") {
+        if (!entity.tilemapLayer.has_value()) return false;
+        entity.tilemapLayer.reset();
         return true;
     }
     if (componentName == "MeshRenderer3D" || componentName == "Mesh3D") {
@@ -1125,9 +2338,9 @@ bool SceneDocument::RemoveComponentByName(EntityRecord& entity, std::string_view
         entity.worldEnvironment.reset();
         return true;
     }
-    if (componentName == "Collider2D" || componentName == "Collider2DData") {
-        if (!entity.collider2D.has_value()) return false;
-        entity.collider2D.reset();
+    if (componentName == "Collision2D" || componentName == "Collider2D" || componentName == "Collider2DData") {
+        if (!entity.collision2D.has_value()) return false;
+        entity.collision2D.reset();
         return true;
     }
     if (componentName == "Collider3D" || componentName == "Collider3DData") {
@@ -1168,6 +2381,16 @@ bool SceneDocument::RemoveComponentByName(EntityRecord& entity, std::string_view
     if (componentName == "MotionScene" || componentName == "MotionActor2D") {
         if (!entity.motionScene.has_value()) return false;
         entity.motionScene.reset();
+        return true;
+    }
+    if (componentName == "Animator2D" || componentName == "Animator2DData") {
+        if (!entity.animator2D.has_value()) return false;
+        entity.animator2D.reset();
+        return true;
+    }
+    if (componentName == "Socket2D" || componentName == "SocketMount" || componentName == "SocketAttachment") {
+        if (!entity.socket2D.has_value()) return false;
+        entity.socket2D.reset();
         return true;
     }
     if (componentName == "CharacterBody2D" || componentName == "CharacterBody2DData") {
@@ -1220,7 +2443,22 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
     }
     if (componentName == "SpriteRenderer2D" || componentName == "Sprite2D") {
         if (!entity.sprite2D.has_value()) return false;
-        *entity.sprite2D = SpriteRenderer2D{};
+        *entity.sprite2D = Sprite2DData{};
+        return true;
+    }
+    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") {
+        if (!entity.animatedSprite2D.has_value()) return false;
+        *entity.animatedSprite2D = AnimatedSprite2DData{};
+        return true;
+    }
+    if (componentName == "AnimationPlayer") {
+        if (!entity.animationPlayer.has_value()) return false;
+        *entity.animationPlayer = AnimationPlayerData{};
+        return true;
+    }
+    if (componentName == "AnimationTree") {
+        if (!entity.animationTree.has_value()) return false;
+        *entity.animationTree = AnimationTreeData{};
         return true;
     }
     if (componentName == "Tilemap2D") {
@@ -1228,6 +2466,16 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
         Tilemap2D def{};
         def.cells.resize(static_cast<std::size_t>(def.width * def.height), 0);
         *entity.tilemap2D = std::move(def);
+        return true;
+    }
+    if (componentName == "TilemapGrid") {
+        if (!entity.tilemapGrid.has_value()) return false;
+        *entity.tilemapGrid = TilemapGrid{};
+        return true;
+    }
+    if (componentName == "TilemapLayer") {
+        if (!entity.tilemapLayer.has_value()) return false;
+        *entity.tilemapLayer = TilemapLayerComponent{};
         return true;
     }
     if (componentName == "MeshRenderer3D" || componentName == "Mesh3D") {
@@ -1255,9 +2503,9 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
         *entity.worldEnvironment = WorldEnvironment{};
         return true;
     }
-    if (componentName == "Collider2D" || componentName == "Collider2DData") {
-        if (!entity.collider2D.has_value()) return false;
-        *entity.collider2D = Collider2DData{};
+    if (componentName == "Collision2D" || componentName == "Collider2D" || componentName == "Collider2DData") {
+        if (!entity.collision2D.has_value()) return false;
+        *entity.collision2D = Collision2DData{};
         return true;
     }
     if (componentName == "Collider3D" || componentName == "Collider3DData") {
@@ -1298,6 +2546,16 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
     if (componentName == "MotionScene" || componentName == "MotionActor2D") {
         if (!entity.motionScene.has_value()) return false;
         *entity.motionScene = MotionSceneData{};
+        return true;
+    }
+    if (componentName == "Animator2D" || componentName == "Animator2DData") {
+        if (!entity.animator2D.has_value()) return false;
+        *entity.animator2D = Animator2DData{};
+        return true;
+    }
+    if (componentName == "Socket2D" || componentName == "SocketMount" || componentName == "SocketAttachment") {
+        if (!entity.socket2D.has_value()) return false;
+        *entity.socket2D = Socket2DData{};
         return true;
     }
     if (componentName == "CharacterBody2D" || componentName == "CharacterBody2DData") {
@@ -1341,13 +2599,18 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
 bool SceneDocument::HasComponentByName(const EntityRecord& entity, std::string_view componentName) noexcept {
     if (componentName == "Camera" || componentName == "CameraComponent") return entity.camera.has_value();
     if (componentName == "SpriteRenderer2D" || componentName == "Sprite2D") return entity.sprite2D.has_value();
+    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") return entity.animatedSprite2D.has_value();
+    if (componentName == "AnimationPlayer") return entity.animationPlayer.has_value();
+    if (componentName == "AnimationTree") return entity.animationTree.has_value();
     if (componentName == "Tilemap2D") return entity.tilemap2D.has_value();
+    if (componentName == "TilemapGrid") return entity.tilemapGrid.has_value();
+    if (componentName == "TilemapLayer") return entity.tilemapLayer.has_value();
     if (componentName == "MeshRenderer3D" || componentName == "Mesh3D") return entity.mesh3D.has_value();
     if (componentName == "DirectionalLight3D") return entity.dirLight3D.has_value();
     if (componentName == "PointLight3D") return entity.pointLight3D.has_value();
     if (componentName == "SpotLight3D") return entity.spotLight3D.has_value();
     if (componentName == "WorldEnvironment") return entity.worldEnvironment.has_value();
-    if (componentName == "Collider2D" || componentName == "Collider2DData") return entity.collider2D.has_value();
+    if (componentName == "Collision2D" || componentName == "Collider2D" || componentName == "Collider2DData") return entity.collision2D.has_value();
     if (componentName == "Collider3D" || componentName == "Collider3DData") return entity.collider3D.has_value();
     if (componentName == "RigidBody2D" || componentName == "RigidBody2DData") return entity.rigidBody2D.has_value();
     if (componentName == "RigidBody3D" || componentName == "RigidBody3DData") return entity.rigidBody3D.has_value();
@@ -1356,6 +2619,8 @@ bool SceneDocument::HasComponentByName(const EntityRecord& entity, std::string_v
     if (componentName == "SequencerPlayer" || componentName == "SequencerPlayerData") return entity.sequencerPlayer.has_value();
     if (componentName == "UiDocumentMount" || componentName == "WorldSpaceUI") return entity.uiDocumentMount.has_value();
     if (componentName == "MotionScene" || componentName == "MotionActor2D") return entity.motionScene.has_value();
+    if (componentName == "Animator2D" || componentName == "Animator2DData") return entity.animator2D.has_value();
+    if (componentName == "Socket2D" || componentName == "SocketMount" || componentName == "SocketAttachment") return entity.socket2D.has_value();
     if (componentName == "CharacterBody2D" || componentName == "CharacterBody2DData") return entity.characterBody2D.has_value();
     if (componentName == "PointLight2D" || componentName == "PointLight2DData") return entity.pointLight2D.has_value();
     if (componentName == "ParticleEmitter2D" || componentName == "ParticleEmitter2DData") return entity.particleEmitter2D.has_value();
@@ -1369,14 +2634,19 @@ bool SceneDocument::HasComponentByName(const EntityRecord& entity, std::string_v
 std::vector<std::string_view> SceneDocument::BuiltInComponentNames() {
     return {
         "Camera",
-        "SpriteRenderer2D",
+        "Sprite2D",
+        "AnimatedSprite2D",
+        "AnimationPlayer",
+        "AnimationTree",
         "Tilemap2D",
+        "TilemapGrid",
+        "TilemapLayer",
         "MeshRenderer3D",
         "DirectionalLight3D",
         "PointLight3D",
         "SpotLight3D",
         "WorldEnvironment",
-        "Collider2D",
+        "Collision2D",
         "Collider3D",
         "RigidBody2D",
         "RigidBody3D",
@@ -1385,6 +2655,8 @@ std::vector<std::string_view> SceneDocument::BuiltInComponentNames() {
         "SequencerPlayer",
         "UiDocumentMount",
         "MotionScene",
+        "Animator2D",
+        "Socket2D",
         "CharacterBody2D",
         "PointLight2D",
         "ParticleEmitter2D",
@@ -1471,7 +2743,7 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "RimStrength") { outVal = ScenePropertyValue(static_cast<double>(entity.mesh3D->rimStrength)); return true; }
         return false;
     }
-    if (comp == "SpriteRenderer2D" && entity.sprite2D.has_value()) {
+    if ((comp == "Sprite2D" || comp == "SpriteRenderer2D") && entity.sprite2D.has_value()) {
         if (prop == "TexturePath") { outVal = ScenePropertyValue(entity.sprite2D->texturePath); return true; }
         if (prop == "NormalMapPath") { outVal = ScenePropertyValue(entity.sprite2D->normalMapPath); return true; }
         if (prop == "EmissiveMapPath") { outVal = ScenePropertyValue(entity.sprite2D->emissiveMapPath); return true; }
@@ -1510,6 +2782,45 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "MaskTintA") { outVal = ScenePropertyValue(static_cast<double>(entity.sprite2D->maskTint.a)); return true; }
         return false;
     }
+    if ((comp == "AnimatedSprite2D" || comp == "AnimationSprite2D") && entity.animatedSprite2D.has_value()) {
+        const auto& as = *entity.animatedSprite2D;
+        if (prop == "AtlasPath") { outVal = ScenePropertyValue(as.atlasPath); return true; }
+        if (prop == "Animation") { outVal = ScenePropertyValue(as.animation); return true; }
+        if (prop == "Frame") { outVal = ScenePropertyValue(static_cast<std::int64_t>(as.frame)); return true; }
+        if (prop == "Playing") { outVal = ScenePropertyValue(as.playing); return true; }
+        if (prop == "SpeedScale") { outVal = ScenePropertyValue(static_cast<double>(as.speedScale)); return true; }
+        if (prop == "Color") { outVal = ScenePropertyValue(as.color); return true; }
+        if (prop == "Size") { outVal = ScenePropertyValue(as.size); return true; }
+        if (prop == "Pivot") { outVal = ScenePropertyValue(as.pivot); return true; }
+        if (prop == "Offset") { outVal = ScenePropertyValue(as.offset); return true; }
+        if (prop == "FlipH" || prop == "FlipX") { outVal = ScenePropertyValue(as.flipH); return true; }
+        if (prop == "FlipV" || prop == "FlipY") { outVal = ScenePropertyValue(as.flipV); return true; }
+        if (prop == "YSort") { outVal = ScenePropertyValue(as.ySortEnabled); return true; }
+        if (prop == "PixelSnap") { outVal = ScenePropertyValue(as.pixelSnap); return true; }
+        if (prop == "SortingOrder") { outVal = ScenePropertyValue(static_cast<std::int64_t>(as.sortingOrder)); return true; }
+        if (prop == "SpriteFramesSpec") { outVal = ScenePropertyValue(as.spriteFramesSpec); return true; }
+        return false;
+    }
+    if (comp == "AnimationPlayer" && entity.animationPlayer.has_value()) {
+        const auto& ap = *entity.animationPlayer;
+        if (prop == "AssignedAnimation") { outVal = ScenePropertyValue(ap.assignedAnimation); return true; }
+        if (prop == "Autoplay") { outVal = ScenePropertyValue(ap.autoplay); return true; }
+        if (prop == "Playing") { outVal = ScenePropertyValue(ap.playing); return true; }
+        if (prop == "SpeedScale") { outVal = ScenePropertyValue(static_cast<double>(ap.speedScale)); return true; }
+        if (prop == "CurrentTime") { outVal = ScenePropertyValue(static_cast<double>(ap.currentTimeSec)); return true; }
+        if (prop == "RootNodePath") { outVal = ScenePropertyValue(ap.rootNodePath); return true; }
+        if (prop == "AnimationsSpec") { outVal = ScenePropertyValue(ap.animationsSpec); return true; }
+        return false;
+    }
+    if (comp == "AnimationTree" && entity.animationTree.has_value()) {
+        const auto& at = *entity.animationTree;
+        if (prop == "AnimPlayerPath") { outVal = ScenePropertyValue(at.animPlayerPath); return true; }
+        if (prop == "Active") { outVal = ScenePropertyValue(at.active); return true; }
+        if (prop == "AdvanceMode") { outVal = ScenePropertyValue(static_cast<std::int64_t>(at.advanceMode)); return true; }
+        if (prop == "InitialState") { outVal = ScenePropertyValue(at.initialState); return true; }
+        if (prop == "TreeSpec") { outVal = ScenePropertyValue(at.treeSpec); return true; }
+        return false;
+    }
     if (comp == "Tilemap2D" && entity.tilemap2D.has_value()) {
         if (prop == "Width" || prop == "Columns") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemap2D->width)); return true; }
         if (prop == "Height" || prop == "Rows") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemap2D->height)); return true; }
@@ -1532,6 +2843,49 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "ColorG") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemap2D->tileColor.g)); return true; }
         if (prop == "ColorB") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemap2D->tileColor.b)); return true; }
         if (prop == "ColorA") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemap2D->tileColor.a)); return true; }
+        return false;
+    }
+    if (comp == "TilemapGrid" && entity.tilemapGrid.has_value()) {
+        if (prop == "Width" || prop == "Columns") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapGrid->width)); return true; }
+        if (prop == "Height" || prop == "Rows") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapGrid->height)); return true; }
+        if (prop == "TileSize" || prop == "CellSize") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapGrid->tileSize)); return true; }
+        if (prop == "CellSizeX") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapGrid->cellSizeX)); return true; }
+        if (prop == "CellSizeY") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapGrid->cellSizeY)); return true; }
+        if (prop == "GridShape") { outVal = ScenePropertyValue(std::string(TileGridShapeToStr(entity.tilemapGrid->gridShape))); return true; }
+        if (prop == "YSort") { outVal = ScenePropertyValue(entity.tilemapGrid->ySortEnabled); return true; }
+        if (prop == "TileSetPath") { outVal = ScenePropertyValue(entity.tilemapGrid->tileSetPath); return true; }
+        if (prop == "TilesetPath") { outVal = ScenePropertyValue(entity.tilemapGrid->tilesetPath); return true; }
+        if (prop == "TilesetCols") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapGrid->tilesetCols)); return true; }
+        if (prop == "TilesetRows") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapGrid->tilesetRows)); return true; }
+        return false;
+    }
+    if (comp == "TilemapLayer" && entity.tilemapLayer.has_value()) {
+        if (prop == "LayerKind") { outVal = ScenePropertyValue(std::string(TilemapLayerKindToStr(entity.tilemapLayer->layerKind))); return true; }
+        if (prop == "LayerMode") { outVal = ScenePropertyValue(std::string(TileLayerModeToStr(entity.tilemapLayer->layerMode))); return true; }
+        if (prop == "SortingOrder") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->sortingOrder)); return true; }
+        if (prop == "TileSetPath") { outVal = ScenePropertyValue(entity.tilemapLayer->tileSetPath); return true; }
+        if (prop == "TilesetPath") { outVal = ScenePropertyValue(entity.tilemapLayer->tilesetPath); return true; }
+        if (prop == "TilesetCols") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->tilesetCols)); return true; }
+        if (prop == "TilesetRows") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->tilesetRows)); return true; }
+        if (prop == "Width" || prop == "Columns") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->width)); return true; }
+        if (prop == "Height" || prop == "Rows") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->height)); return true; }
+        if (prop == "TileSize" || prop == "CellSize") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapLayer->tileSize)); return true; }
+        if (prop == "ElevationStepY") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapLayer->elevationStepY)); return true; }
+        if (prop == "YSort") { outVal = ScenePropertyValue(entity.tilemapLayer->ySortEnabled); return true; }
+        if (prop == "TerrainSetId") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->terrainSetId)); return true; }
+        if (prop == "AutoTile") { outVal = ScenePropertyValue(entity.tilemapLayer->autoTileEnabled); return true; }
+        if (prop == "CollisionEnabled") { outVal = ScenePropertyValue(entity.tilemapLayer->collisionEnabled); return true; }
+        if (prop == "OneWayPlatform") { outVal = ScenePropertyValue(entity.tilemapLayer->oneWayPlatform); return true; }
+        if (prop == "CollisionLayer") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.tilemapLayer->collisionLayer)); return true; }
+        if (prop == "Cells" || prop == "cells") {
+            outVal = ScenePropertyValue(ecs::BlobChunkCodec::EncodeIntGridRleBase64(entity.tilemapLayer->cells));
+            return true;
+        }
+        if (prop == "Color") { outVal = ScenePropertyValue(entity.tilemapLayer->tileColor); return true; }
+        if (prop == "ColorR") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapLayer->tileColor.r)); return true; }
+        if (prop == "ColorG") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapLayer->tileColor.g)); return true; }
+        if (prop == "ColorB") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapLayer->tileColor.b)); return true; }
+        if (prop == "ColorA") { outVal = ScenePropertyValue(static_cast<double>(entity.tilemapLayer->tileColor.a)); return true; }
         return false;
     }
     if (comp == "DirectionalLight3D" && entity.dirLight3D.has_value()) {
@@ -1597,15 +2951,20 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "EnableFxaa") { outVal = ScenePropertyValue(entity.worldEnvironment->enableFxaa); return true; }
         return false;
     }
-    if (comp == "Collider2D" && entity.collider2D.has_value()) {
-        if (prop == "HalfExtents") { outVal = ScenePropertyValue(entity.collider2D->halfExtents); return true; }
-        if (prop == "ExtentsX" || prop == "HalfExtents.X") { outVal = ScenePropertyValue(static_cast<double>(entity.collider2D->halfExtents.x)); return true; }
-        if (prop == "ExtentsY" || prop == "HalfExtents.Y") { outVal = ScenePropertyValue(static_cast<double>(entity.collider2D->halfExtents.y)); return true; }
-        if (prop == "Offset") { outVal = ScenePropertyValue(entity.collider2D->offset); return true; }
-        if (prop == "OffsetX" || prop == "Offset.X") { outVal = ScenePropertyValue(static_cast<double>(entity.collider2D->offset.x)); return true; }
-        if (prop == "OffsetY" || prop == "Offset.Y") { outVal = ScenePropertyValue(static_cast<double>(entity.collider2D->offset.y)); return true; }
-        if (prop == "IsTrigger" || prop == "Trigger") { outVal = ScenePropertyValue(entity.collider2D->isTrigger); return true; }
-        if (prop == "LayerMask" || prop == "Layer") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.collider2D->layerMask)); return true; }
+    if ((comp == "Collision2D" || comp == "Collider2D") && entity.collision2D.has_value()) {
+        if (prop == "Shape") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.collision2D->shapeKind)); return true; }
+        if (prop == "Role") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.collision2D->role)); return true; }
+        if (prop == "HalfExtents") { outVal = ScenePropertyValue(entity.collision2D->halfExtents); return true; }
+        if (prop == "ExtentsX" || prop == "HalfExtents.X") { outVal = ScenePropertyValue(static_cast<double>(entity.collision2D->halfExtents.x)); return true; }
+        if (prop == "ExtentsY" || prop == "HalfExtents.Y") { outVal = ScenePropertyValue(static_cast<double>(entity.collision2D->halfExtents.y)); return true; }
+        if (prop == "Radius") { outVal = ScenePropertyValue(static_cast<double>(entity.collision2D->radius)); return true; }
+        if (prop == "Offset") { outVal = ScenePropertyValue(entity.collision2D->offset); return true; }
+        if (prop == "OffsetX" || prop == "Offset.X") { outVal = ScenePropertyValue(static_cast<double>(entity.collision2D->offset.x)); return true; }
+        if (prop == "OffsetY" || prop == "Offset.Y") { outVal = ScenePropertyValue(static_cast<double>(entity.collision2D->offset.y)); return true; }
+        if (prop == "IsTrigger" || prop == "Trigger") { outVal = ScenePropertyValue(entity.collision2D->isTrigger); return true; }
+        if (prop == "Disabled") { outVal = ScenePropertyValue(entity.collision2D->disabled); return true; }
+        if (prop == "OneWayCollision") { outVal = ScenePropertyValue(entity.collision2D->oneWayCollision); return true; }
+        if (prop == "LayerMask" || prop == "Layer") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.collision2D->layerMask)); return true; }
         return false;
     }
     if (comp == "Collider3D" && entity.collider3D.has_value()) {
@@ -1680,8 +3039,30 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "StateMachine") { outVal = ScenePropertyValue(entity.motionScene->stateMachine); return true; }
         if (prop == "AutoPlay") { outVal = ScenePropertyValue(entity.motionScene->autoPlay); return true; }
         if (prop == "Speed") { outVal = ScenePropertyValue(static_cast<double>(entity.motionScene->speed)); return true; }
+        if (prop == "PixelsPerUnit") { outVal = ScenePropertyValue(static_cast<double>(entity.motionScene->pixelsPerUnit)); return true; }
         if (prop == "WorldSpace3D") { outVal = ScenePropertyValue(entity.motionScene->worldSpace3D); return true; }
         if (prop == "SyncHitboxes") { outVal = ScenePropertyValue(entity.motionScene->syncHitboxesToPhysics); return true; }
+        return false;
+    }
+    if (comp == "Animator2D" && entity.animator2D.has_value()) {
+        if (prop == "ControllerPath") { outVal = ScenePropertyValue(entity.animator2D->controllerPath); return true; }
+        if (prop == "InitialState") { outVal = ScenePropertyValue(entity.animator2D->initialState); return true; }
+        if (prop == "AutoPlay") { outVal = ScenePropertyValue(entity.animator2D->autoPlay); return true; }
+        if (prop == "Speed") { outVal = ScenePropertyValue(static_cast<double>(entity.animator2D->speed)); return true; }
+        if (prop == "DirectionIndex") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.animator2D->directionIndex)); return true; }
+        if (prop == "SyncSpriteRenderer") { outVal = ScenePropertyValue(entity.animator2D->syncSpriteRenderer); return true; }
+        if (prop == "SyncHitboxes") { outVal = ScenePropertyValue(entity.animator2D->syncHitboxesToPhysics); return true; }
+        if (prop == "PixelsPerUnit") { outVal = ScenePropertyValue(static_cast<double>(entity.animator2D->pixelsPerUnit)); return true; }
+        return false;
+    }
+    if ((comp == "Socket2D" || comp == "SocketMount") && entity.socket2D.has_value()) {
+        if (prop == "SocketName") { outVal = ScenePropertyValue(entity.socket2D->socketName); return true; }
+        if (prop == "SortingOrderOffset") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.socket2D->sortingOrderOffset)); return true; }
+        if (prop == "SyncRotation") { outVal = ScenePropertyValue(entity.socket2D->syncRotation); return true; }
+        if (prop == "SyncFlip") { outVal = ScenePropertyValue(entity.socket2D->syncFlip); return true; }
+        if (prop == "InheritVisibility") { outVal = ScenePropertyValue(entity.socket2D->inheritVisibility); return true; }
+        if (prop == "InheritMaskTint") { outVal = ScenePropertyValue(entity.socket2D->inheritMaskTint); return true; }
+        if (prop == "TriggerEvent") { outVal = ScenePropertyValue(entity.socket2D->triggerEvent); return true; }
         return false;
     }
     if (comp == "CharacterBody2D" && entity.characterBody2D.has_value()) {
@@ -1709,6 +3090,13 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "EndSize") { outVal = ScenePropertyValue(static_cast<double>(entity.particleEmitter2D->endSize)); return true; }
         if (prop == "GravityY") { outVal = ScenePropertyValue(static_cast<double>(entity.particleEmitter2D->gravityY)); return true; }
         if (prop == "Emitting") { outVal = ScenePropertyValue(entity.particleEmitter2D->emitting); return true; }
+        if (prop == "TexturePath") { outVal = ScenePropertyValue(entity.particleEmitter2D->texturePath); return true; }
+        if (prop == "SliceNamesCsv") { outVal = ScenePropertyValue(entity.particleEmitter2D->sliceNamesCsv); return true; }
+        if (prop == "FrameFps") { outVal = ScenePropertyValue(static_cast<double>(entity.particleEmitter2D->frameFps)); return true; }
+        if (prop == "BlendMode") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.particleEmitter2D->blendMode)); return true; }
+        if (prop == "SortingOrder") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.particleEmitter2D->sortingOrder)); return true; }
+        if (prop == "IntervalJitter") { outVal = ScenePropertyValue(static_cast<double>(entity.particleEmitter2D->intervalJitter)); return true; }
+        if (prop == "BurstCount") { outVal = ScenePropertyValue(static_cast<std::int64_t>(entity.particleEmitter2D->burstCount)); return true; }
         return false;
     }
     if (comp == "ParticleEmitter3D" && entity.particleEmitter3D.has_value()) {
@@ -2009,7 +3397,7 @@ bool SceneDocument::SetEntityProperty(
         if (prop == "RimStrength" && asFloat(val, fv)) { entity.mesh3D->rimStrength = std::clamp(fv, 0.0f, 4.0f); return true; }
         return false;
     }
-    if (comp == "SpriteRenderer2D" && entity.sprite2D.has_value()) {
+    if ((comp == "Sprite2D" || comp == "SpriteRenderer2D") && entity.sprite2D.has_value()) {
         float fv = 0.0f;
         bool bv = false;
         FloatVec2 v2{};
@@ -2083,6 +3471,62 @@ bool SceneDocument::SetEntityProperty(
         if (prop == "MaskTintA" && asFloat(val, fv)) { entity.sprite2D->maskTint.a = std::clamp(fv, 0.0f, 1.0f); return true; }
         return false;
     }
+    if ((comp == "AnimatedSprite2D" || comp == "AnimationSprite2D") && entity.animatedSprite2D.has_value()) {
+        float fv = 0.0f;
+        int iv = 0;
+        bool bv = false;
+        FloatVec2 v2{};
+        FloatColor cv{};
+        auto& as = *entity.animatedSprite2D;
+        if (prop == "AtlasPath") { if (const auto* s = std::get_if<std::string>(&val.data)) { as.atlasPath = *s; return true; } }
+        if (prop == "Animation") { if (const auto* s = std::get_if<std::string>(&val.data)) { as.animation = *s; return true; } }
+        if (prop == "Frame" && asInt(val, iv)) { as.frame = std::max(0, iv); return true; }
+        if (prop == "Playing" && asBool(val, bv)) { as.playing = bv; return true; }
+        if (prop == "SpeedScale" && asFloat(val, fv)) { as.speedScale = std::clamp(fv, 0.0f, 16.0f); return true; }
+        if (prop == "Color" && asColor(val, cv)) { as.color = cv; return true; }
+        if (prop == "Size" && asVec2(val, v2)) { as.size = {std::max(0.05f, v2.x), std::max(0.05f, v2.y)}; return true; }
+        if (prop == "Pivot" && asVec2(val, v2)) { as.pivot = v2; return true; }
+        if (prop == "Offset" && asVec2(val, v2)) { as.offset = v2; return true; }
+        if ((prop == "FlipH" || prop == "FlipX") && asBool(val, bv)) { as.flipH = bv; return true; }
+        if ((prop == "FlipV" || prop == "FlipY") && asBool(val, bv)) { as.flipV = bv; return true; }
+        if (prop == "YSort" && asBool(val, bv)) { as.ySortEnabled = bv; return true; }
+        if (prop == "PixelSnap" && asBool(val, bv)) { as.pixelSnap = bv; return true; }
+        if (prop == "SortingOrder" && asInt(val, iv)) { as.sortingOrder = iv; return true; }
+        if (prop == "SpriteFramesSpec") { if (const auto* s = std::get_if<std::string>(&val.data)) { as.spriteFramesSpec = *s; return true; } }
+        return false;
+    }
+    if (comp == "AnimationPlayer" && entity.animationPlayer.has_value()) {
+        float fv = 0.0f;
+        bool bv = false;
+        auto& ap = *entity.animationPlayer;
+        if (prop == "AssignedAnimation") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.assignedAnimation = *s; return true; } }
+        if (prop == "Autoplay") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.autoplay = *s; return true; } }
+        if (prop == "Playing" && asBool(val, bv)) { ap.playing = bv; return true; }
+        if (prop == "SpeedScale" && asFloat(val, fv)) { ap.speedScale = std::clamp(fv, 0.0f, 16.0f); return true; }
+        if (prop == "CurrentTime" && asFloat(val, fv)) { ap.currentTimeSec = std::max(0.0f, fv); return true; }
+        if (prop == "RootNodePath") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.rootNodePath = *s; return true; } }
+        if (prop == "AnimationsSpec") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.animationsSpec = *s; return true; } }
+        return false;
+    }
+    if (comp == "AnimationTree" && entity.animationTree.has_value()) {
+        int iv = 0;
+        bool bv = false;
+        auto& at = *entity.animationTree;
+        if (prop == "AnimPlayerPath") { if (const auto* s = std::get_if<std::string>(&val.data)) { at.animPlayerPath = *s; return true; } }
+        if (prop == "Active" && asBool(val, bv)) { at.active = bv; return true; }
+        if (prop == "AdvanceMode") {
+            if (asInt(val, iv)) { at.advanceMode = std::clamp(iv, 0, 2); return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                if (*s == "Physics") at.advanceMode = 1;
+                else if (*s == "Manual") at.advanceMode = 2;
+                else at.advanceMode = 0;
+                return true;
+            }
+        }
+        if (prop == "InitialState") { if (const auto* s = std::get_if<std::string>(&val.data)) { at.initialState = *s; return true; } }
+        if (prop == "TreeSpec") { if (const auto* s = std::get_if<std::string>(&val.data)) { at.treeSpec = *s; return true; } }
+        return false;
+    }
     if (comp == "Tilemap2D" && entity.tilemap2D.has_value()) {
         float fv = 0.0f;
         int iv = 0;
@@ -2149,6 +3593,221 @@ bool SceneDocument::SetEntityProperty(
                     }
                     entity.tilemap2D->cells = decoded;
                     if (!entity.tilemap2D->layers.empty()) entity.tilemap2D->layers[0].cells = decoded;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    if (comp == "TilemapGrid" && entity.tilemapGrid.has_value()) {
+        float fv = 0.0f;
+        int iv = 0;
+        bool bv = false;
+        if ((prop == "Width" || prop == "Columns") && asInt(val, iv)) { entity.tilemapGrid->width = std::clamp(iv, 0, 4096); return true; }
+        if ((prop == "Height" || prop == "Rows") && asInt(val, iv)) { entity.tilemapGrid->height = std::clamp(iv, 0, 4096); return true; }
+        if ((prop == "TileSize" || prop == "CellSize") && asFloat(val, fv)) { entity.tilemapGrid->tileSize = std::clamp(fv, 0.05f, 64.0f); return true; }
+        if (prop == "CellSizeX" && asFloat(val, fv)) { entity.tilemapGrid->cellSizeX = std::clamp(fv, 0.0f, 64.0f); return true; }
+        if (prop == "CellSizeY" && asFloat(val, fv)) { entity.tilemapGrid->cellSizeY = std::clamp(fv, 0.0f, 64.0f); return true; }
+        if (prop == "GridShape") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapGrid->gridShape = ParseTileGridShapeStr(*s);
+                return true;
+            }
+            if (asInt(val, iv)) {
+                entity.tilemapGrid->gridShape = std::clamp(iv, 0, 4);
+                return true;
+            }
+            return false;
+        }
+        if (prop == "YSort" && asBool(val, bv)) { entity.tilemapGrid->ySortEnabled = bv; return true; }
+        if (prop == "TileSetPath") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapGrid->tileSetPath = *s;
+                return true;
+            }
+            return false;
+        }
+        if (prop == "TilesetPath") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapGrid->tilesetPath = *s;
+                return true;
+            }
+            return false;
+        }
+        if (prop == "TilesetCols" && asInt(val, iv)) { entity.tilemapGrid->tilesetCols = std::clamp(iv, 1, 128); return true; }
+        if (prop == "TilesetRows" && asInt(val, iv)) { entity.tilemapGrid->tilesetRows = std::clamp(iv, 1, 128); return true; }
+        return false;
+    }
+    if (comp == "TilemapLayer" && entity.tilemapLayer.has_value()) {
+        float fv = 0.0f;
+        int iv = 0;
+        bool bv = false;
+        std::uint32_t mask = 0u;
+        FloatColor cv{};
+        if (prop == "LayerKind") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapLayer->layerKind = ParseTilemapLayerKindStr(*s);
+                return true;
+            }
+            if (asInt(val, iv)) {
+                entity.tilemapLayer->layerKind = std::clamp(iv, 0, 5);
+                return true;
+            }
+            return false;
+        }
+        if (prop == "LayerMode") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapLayer->layerMode = ParseTileLayerModeStr(*s);
+                return true;
+            }
+            if (asInt(val, iv)) {
+                entity.tilemapLayer->layerMode = std::clamp(iv, 0, 2);
+                return true;
+            }
+            return false;
+        }
+        if (prop == "SortingOrder" && asInt(val, iv)) { entity.tilemapLayer->sortingOrder = std::clamp(iv, -1000, 1000); return true; }
+        if (prop == "TileSetPath") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapLayer->tileSetPath = *s;
+                return true;
+            }
+            return false;
+        }
+        if (prop == "TilesetPath") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                entity.tilemapLayer->tilesetPath = *s;
+                return true;
+            }
+            return false;
+        }
+        if (prop == "TilesetCols" && asInt(val, iv)) { entity.tilemapLayer->tilesetCols = std::clamp(iv, 0, 128); return true; }
+        if (prop == "TilesetRows" && asInt(val, iv)) { entity.tilemapLayer->tilesetRows = std::clamp(iv, 0, 128); return true; }
+        if ((prop == "Width" || prop == "Columns") && asInt(val, iv)) { entity.tilemapLayer->width = std::clamp(iv, 0, 4096); return true; }
+        if ((prop == "Height" || prop == "Rows") && asInt(val, iv)) { entity.tilemapLayer->height = std::clamp(iv, 0, 4096); return true; }
+        if ((prop == "TileSize" || prop == "CellSize") && asFloat(val, fv)) { entity.tilemapLayer->tileSize = std::clamp(fv, 0.0f, 64.0f); return true; }
+        if (prop == "ElevationStepY" && asFloat(val, fv)) { entity.tilemapLayer->elevationStepY = std::clamp(fv, 0.0f, 16.0f); return true; }
+        if (prop == "YSort" && asBool(val, bv)) { entity.tilemapLayer->ySortEnabled = bv; return true; }
+        if (prop == "TerrainSetId" && asInt(val, iv)) { entity.tilemapLayer->terrainSetId = std::clamp(iv, 0, 256); return true; }
+        if (prop == "Color" && asColor(val, cv)) {
+            entity.tilemapLayer->tileColor = {
+                std::clamp(cv.r, 0.0f, 1.0f), std::clamp(cv.g, 0.0f, 1.0f),
+                std::clamp(cv.b, 0.0f, 1.0f), std::clamp(cv.a, 0.0f, 1.0f)};
+            return true;
+        }
+        if (prop == "ColorR" && asFloat(val, fv)) { entity.tilemapLayer->tileColor.r = std::clamp(fv, 0.0f, 1.0f); return true; }
+        if (prop == "ColorG" && asFloat(val, fv)) { entity.tilemapLayer->tileColor.g = std::clamp(fv, 0.0f, 1.0f); return true; }
+        if (prop == "ColorB" && asFloat(val, fv)) { entity.tilemapLayer->tileColor.b = std::clamp(fv, 0.0f, 1.0f); return true; }
+        if (prop == "ColorA" && asFloat(val, fv)) { entity.tilemapLayer->tileColor.a = std::clamp(fv, 0.0f, 1.0f); return true; }
+        if (prop == "AutoTile" && asBool(val, bv)) { entity.tilemapLayer->autoTileEnabled = bv; return true; }
+        if (prop == "CollisionEnabled" && asBool(val, bv)) { entity.tilemapLayer->collisionEnabled = bv; return true; }
+        if (prop == "OneWayPlatform" && asBool(val, bv)) { entity.tilemapLayer->oneWayPlatform = bv; return true; }
+        if (prop == "CollisionLayer" && asMask32(val, mask)) { entity.tilemapLayer->collisionLayer = mask; return true; }
+        if (prop.rfind("Chunk.", 0) == 0) {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                const std::string_view sv = *s;
+                const std::size_t p1 = sv.find('|');
+                if (p1 != std::string_view::npos) {
+                    const std::string_view coordSv = sv.substr(0u, p1);
+                    const std::size_t cm = coordSv.find(',');
+                    if (cm != std::string_view::npos) {
+                        std::int64_t cx64 = 0, cy64 = 0;
+                        if (ParseI64Sv(coordSv.substr(0u, cm), cx64) && ParseI64Sv(coordSv.substr(cm + 1u), cy64)) {
+                            const int cx = static_cast<int>(cx64);
+                            const int cy = static_cast<int>(cy64);
+                            const std::size_t p2 = sv.find('|', p1 + 1u);
+                            const std::string_view idsBlob = (p2 == std::string_view::npos) ? sv.substr(p1 + 1u) : sv.substr(p1 + 1u, p2 - (p1 + 1u));
+                            const std::string_view flgBlob = (p2 == std::string_view::npos) ? std::string_view{} : sv.substr(p2 + 1u);
+                            std::vector<int> ids;
+                            if (ecs::BlobChunkCodec::DecodeIntGridRleBase64(idsBlob, ids)) {
+                                TileChunk16 ch{};
+                                ch.cx = cx;
+                                ch.cy = cy;
+                                for (std::size_t i = 0u; i < ids.size() && i < TileChunk16::kCellCount; ++i) ch.tileIds[i] = ids[i];
+                                if (!flgBlob.empty()) {
+                                    std::vector<int> flgs;
+                                    if (ecs::BlobChunkCodec::DecodeIntGridRleBase64(flgBlob, flgs)) {
+                                        for (std::size_t i = 0u; i < flgs.size() && i < TileChunk16::kCellCount; ++i) ch.flags[i] = static_cast<std::uint32_t>(flgs[i]);
+                                    }
+                                }
+                                if (ch.IsEmpty()) entity.tilemapLayer->chunks.erase(TilemapLayerComponent::PackChunkKey(cx, cy));
+                                else entity.tilemapLayer->chunks[TilemapLayerComponent::PackChunkKey(cx, cy)] = std::move(ch);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        if (prop.rfind("NavPoly.", 0) == 0) {
+            const std::string_view keyRest = prop.substr(8u);
+            const std::size_t dotPos = keyRest.find('.');
+            int ptx = 0, pty = 0;
+            bool parsedKeyCoords = false;
+            if (dotPos != std::string_view::npos) {
+                std::int64_t x64 = 0, y64 = 0;
+                if (ParseI64Sv(keyRest.substr(0u, dotPos), x64) && ParseI64Sv(keyRest.substr(dotPos + 1u), y64)) {
+                    ptx = static_cast<int>(x64);
+                    pty = static_cast<int>(y64);
+                    parsedKeyCoords = true;
+                }
+            }
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                const std::string_view sv = Trim(*s);
+                if (sv.empty()) {
+                    if (parsedKeyCoords) {
+                        entity.tilemapLayer->ClearCellNavPolygon(ptx, pty);
+                        return true;
+                    }
+                    return false;
+                }
+                const std::size_t p1 = sv.find('|');
+                const std::size_t p2 = (p1 != std::string_view::npos) ? sv.find('|', p1 + 1u) : std::string_view::npos;
+                if (p1 != std::string_view::npos && p2 != std::string_view::npos) {
+                    const std::string_view coordSv = sv.substr(0u, p1);
+                    const std::size_t cm = coordSv.find(',');
+                    if (cm != std::string_view::npos) {
+                        std::int64_t x64 = 0, y64 = 0;
+                        if (ParseI64Sv(coordSv.substr(0u, cm), x64) && ParseI64Sv(coordSv.substr(cm + 1u), y64)) {
+                            ptx = static_cast<int>(x64);
+                            pty = static_cast<int>(y64);
+                            parsedKeyCoords = true;
+                        }
+                    }
+                    if (parsedKeyCoords) {
+                        const std::string_view modeSv = Trim(sv.substr(p1 + 1u, p2 - (p1 + 1u)));
+                        const bool invert = (modeSv == "block" || modeSv == "1");
+                        const auto ptsTok = SplitCsv(sv.substr(p2 + 1u));
+                        std::vector<float> verts;
+                        verts.reserve(ptsTok.size());
+                        for (std::string_view t : ptsTok) {
+                            double dv = 0.0;
+                            if (ParseDoubleSv(t, dv)) verts.push_back(std::clamp(static_cast<float>(dv), 0.0f, 1.0f));
+                        }
+                        if (verts.size() >= 6u && (verts.size() % 2u) == 0u) {
+                            entity.tilemapLayer->SetCellNavPolygon(ptx, pty, invert, std::move(verts));
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+        if (prop == "Cells" || prop == "cells") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                std::vector<int> decoded;
+                if (s->rfind("rle64:", 0) == 0) {
+                    if (ecs::BlobChunkCodec::DecodeIntGridRleBase64(*s, decoded)) {
+                        entity.tilemapLayer->cells = std::move(decoded);
+                        return true;
+                    }
+                } else {
+                    for (std::string_view cellSv : SplitCsv(*s)) {
+                        std::int64_t cInt = 0;
+                        if (ParseI64Sv(cellSv, cInt)) decoded.push_back(static_cast<int>(cInt));
+                    }
+                    entity.tilemapLayer->cells = std::move(decoded);
                     return true;
                 }
             }
@@ -2258,22 +3917,45 @@ bool SceneDocument::SetEntityProperty(
         if (prop == "EnableFxaa" && asBool(val, bv)) { entity.worldEnvironment->enableFxaa = bv; return true; }
         return false;
     }
-    if (comp == "Collider2D" && entity.collider2D.has_value()) {
+    if ((comp == "Collision2D" || comp == "Collider2D") && entity.collision2D.has_value()) {
         float fv = 0.0f;
+        int iv = 0;
         bool bv = false;
         FloatVec2 v2{};
         std::uint32_t mask = 0u;
+        if (prop == "Shape") {
+            if (asInt(val, iv)) { entity.collision2D->shapeKind = std::clamp(iv, 0, 2); return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                if (*s == "Circle") entity.collision2D->shapeKind = 1;
+                else if (*s == "Capsule") entity.collision2D->shapeKind = 2;
+                else entity.collision2D->shapeKind = 0;
+                return true;
+            }
+        }
+        if (prop == "Role") {
+            if (asInt(val, iv)) { entity.collision2D->role = std::clamp(iv, 0, 3); return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) {
+                if (*s == "Hitbox") entity.collision2D->role = 1;
+                else if (*s == "Hurtbox") entity.collision2D->role = 2;
+                else if (*s == "Trigger") entity.collision2D->role = 3;
+                else entity.collision2D->role = 0;
+                return true;
+            }
+        }
         if (prop == "HalfExtents" && asVec2(val, v2)) {
-            entity.collider2D->halfExtents = {std::max(0.05f, v2.x), std::max(0.05f, v2.y)};
+            entity.collision2D->halfExtents = {std::max(0.05f, v2.x), std::max(0.05f, v2.y)};
             return true;
         }
-        if ((prop == "ExtentsX" || prop == "HalfExtents.X") && asFloat(val, fv)) { entity.collider2D->halfExtents.x = std::max(0.05f, fv); return true; }
-        if ((prop == "ExtentsY" || prop == "HalfExtents.Y") && asFloat(val, fv)) { entity.collider2D->halfExtents.y = std::max(0.05f, fv); return true; }
-        if (prop == "Offset" && asVec2(val, v2)) { entity.collider2D->offset = v2; return true; }
-        if ((prop == "OffsetX" || prop == "Offset.X") && asFloat(val, fv)) { entity.collider2D->offset.x = fv; return true; }
-        if ((prop == "OffsetY" || prop == "Offset.Y") && asFloat(val, fv)) { entity.collider2D->offset.y = fv; return true; }
-        if ((prop == "IsTrigger" || prop == "Trigger") && asBool(val, bv)) { entity.collider2D->isTrigger = bv; return true; }
-        if ((prop == "LayerMask" || prop == "Layer") && asMask32(val, mask)) { entity.collider2D->layerMask = mask; return true; }
+        if ((prop == "ExtentsX" || prop == "HalfExtents.X") && asFloat(val, fv)) { entity.collision2D->halfExtents.x = std::max(0.05f, fv); return true; }
+        if ((prop == "ExtentsY" || prop == "HalfExtents.Y") && asFloat(val, fv)) { entity.collision2D->halfExtents.y = std::max(0.05f, fv); return true; }
+        if (prop == "Radius" && asFloat(val, fv)) { entity.collision2D->radius = std::max(0.05f, fv); return true; }
+        if (prop == "Offset" && asVec2(val, v2)) { entity.collision2D->offset = v2; return true; }
+        if ((prop == "OffsetX" || prop == "Offset.X") && asFloat(val, fv)) { entity.collision2D->offset.x = fv; return true; }
+        if ((prop == "OffsetY" || prop == "Offset.Y") && asFloat(val, fv)) { entity.collision2D->offset.y = fv; return true; }
+        if ((prop == "IsTrigger" || prop == "Trigger") && asBool(val, bv)) { entity.collision2D->isTrigger = bv; return true; }
+        if (prop == "Disabled" && asBool(val, bv)) { entity.collision2D->disabled = bv; return true; }
+        if (prop == "OneWayCollision" && asBool(val, bv)) { entity.collision2D->oneWayCollision = bv; return true; }
+        if ((prop == "LayerMask" || prop == "Layer") && asMask32(val, mask)) { entity.collision2D->layerMask = mask; return true; }
         return false;
     }
     if (comp == "Collider3D" && entity.collider3D.has_value()) {
@@ -2426,11 +4108,62 @@ bool SceneDocument::SetEntityProperty(
             if (const auto* s = std::get_if<std::string>(&val.data)) { entity.motionScene->autoPlay = (*s == "true" || *s == "1"); return true; }
         }
         if (prop == "Speed" && asFloat(val, fv)) { entity.motionScene->speed = std::clamp(fv, 0.0f, 16.0f); return true; }
+        if (prop == "PixelsPerUnit" && asFloat(val, fv)) { entity.motionScene->pixelsPerUnit = std::clamp(fv, 1.0f, 4096.0f); return true; }
         if (prop == "WorldSpace3D") {
             if (const auto* b = std::get_if<bool>(&val.data)) { entity.motionScene->worldSpace3D = *b; return true; }
         }
         if (prop == "SyncHitboxes") {
             if (const auto* b = std::get_if<bool>(&val.data)) { entity.motionScene->syncHitboxesToPhysics = *b; return true; }
+        }
+        return false;
+    }
+    if (comp == "Animator2D") {
+        if (!entity.animator2D.has_value()) entity.animator2D.emplace();
+        float fv = 0.0f;
+        bool bv = false;
+        int iv = 0;
+        if (prop == "ControllerPath") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.animator2D->controllerPath = *s; return true; }
+        }
+        if (prop == "InitialState") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.animator2D->initialState = *s; return true; }
+        }
+        if (prop == "AutoPlay" && asBool(val, bv)) { entity.animator2D->autoPlay = bv; return true; }
+        if (prop == "Speed" && asFloat(val, fv)) { entity.animator2D->speed = std::clamp(fv, 0.0f, 16.0f); return true; }
+        if (prop == "DirectionIndex" && asInt(val, iv)) { entity.animator2D->directionIndex = ((iv % 32) + 32) % 32; return true; }
+        if (prop == "SyncSpriteRenderer" && asBool(val, bv)) { entity.animator2D->syncSpriteRenderer = bv; return true; }
+        if (prop == "SyncHitboxes" && asBool(val, bv)) { entity.animator2D->syncHitboxesToPhysics = bv; return true; }
+        if (prop == "PixelsPerUnit" && asFloat(val, fv)) { entity.animator2D->pixelsPerUnit = std::clamp(fv, 1.0f, 4096.0f); return true; }
+        return false;
+    }
+    if (comp == "Socket2D" || comp == "SocketMount") {
+        if (!entity.socket2D.has_value()) entity.socket2D.emplace();
+        int iv = 0;
+        if (prop == "SocketName") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.socket2D->socketName = *s; return true; }
+        }
+        if (prop == "SortingOrderOffset" && asInt(val, iv)) {
+            entity.socket2D->sortingOrderOffset = iv;
+            return true;
+        }
+        if (prop == "SyncRotation") {
+            if (const auto* b = std::get_if<bool>(&val.data)) { entity.socket2D->syncRotation = *b; return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.socket2D->syncRotation = (*s == "true" || *s == "1"); return true; }
+        }
+        if (prop == "SyncFlip") {
+            if (const auto* b = std::get_if<bool>(&val.data)) { entity.socket2D->syncFlip = *b; return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.socket2D->syncFlip = (*s == "true" || *s == "1"); return true; }
+        }
+        if (prop == "InheritVisibility") {
+            if (const auto* b = std::get_if<bool>(&val.data)) { entity.socket2D->inheritVisibility = *b; return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.socket2D->inheritVisibility = (*s == "true" || *s == "1"); return true; }
+        }
+        if (prop == "InheritMaskTint") {
+            if (const auto* b = std::get_if<bool>(&val.data)) { entity.socket2D->inheritMaskTint = *b; return true; }
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.socket2D->inheritMaskTint = (*s == "true" || *s == "1"); return true; }
+        }
+        if (prop == "TriggerEvent") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.socket2D->triggerEvent = *s; return true; }
         }
         return false;
     }
@@ -2470,6 +4203,18 @@ bool SceneDocument::SetEntityProperty(
         if (prop == "EndSize" && asFloat(val, fv)) { entity.particleEmitter2D->endSize = std::max(0.0f, fv); return true; }
         if (prop == "GravityY" && asFloat(val, fv)) { entity.particleEmitter2D->gravityY = fv; return true; }
         if (prop == "Emitting" && asBool(val, bv)) { entity.particleEmitter2D->emitting = bv; return true; }
+        if (prop == "TexturePath") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.particleEmitter2D->texturePath = *s; return true; }
+        }
+        if (prop == "SliceNamesCsv") {
+            if (const auto* s = std::get_if<std::string>(&val.data)) { entity.particleEmitter2D->sliceNamesCsv = *s; return true; }
+        }
+        if (prop == "FrameFps" && asFloat(val, fv)) { entity.particleEmitter2D->frameFps = std::clamp(fv, 0.0f, 120.0f); return true; }
+        int iv = 0;
+        if (prop == "BlendMode" && asInt(val, iv)) { entity.particleEmitter2D->blendMode = std::clamp(iv, 0, 1); return true; }
+        if (prop == "SortingOrder" && asInt(val, iv)) { entity.particleEmitter2D->sortingOrder = iv; return true; }
+        if (prop == "IntervalJitter" && asFloat(val, fv)) { entity.particleEmitter2D->intervalJitter = std::clamp(fv, 0.0f, 1.0f); return true; }
+        if (prop == "BurstCount" && asInt(val, iv)) { entity.particleEmitter2D->burstCount = std::clamp(iv, 0, 128); return true; }
         return false;
     }
     if (comp == "ParticleEmitter3D") {
@@ -2724,6 +4469,8 @@ std::vector<FlattenedEntity> SceneDocument::Flatten(const PrefabResolverFn& reso
                                 flat.overriddenPaths.insert("SpriteRenderer2D/Color");
                             } else if (subPath.rfind("Tilemap2D/Color", 0) == 0) {
                                 flat.overriddenPaths.insert("Tilemap2D/Color");
+                            } else if (subPath.rfind("TilemapLayer/Color", 0) == 0) {
+                                flat.overriddenPaths.insert("TilemapLayer/Color");
                             } else if (subPath.rfind("DirectionalLight3D/Color", 0) == 0) {
                                 flat.overriddenPaths.insert("DirectionalLight3D/Color");
                             } else if (subPath.rfind("PointLight3D/Color", 0) == 0) {
@@ -2829,29 +4576,69 @@ std::string SceneDocument::SerializeToTextV2() const {
             const char* bbStr = "None";
             if (s.billboardMode == 1) bbStr = "YAxisBillboard";
             else if (s.billboardMode == 2) bbStr = "CameraBillboard";
-            out << "card.add=\"SpriteRenderer2D\"\n"
-                << "prop.SpriteRenderer2D.TexturePath=" << EscapeString(s.texturePath) << "\n";
+            out << "card.add=\"Sprite2D\"\n"
+                << "prop.Sprite2D.TexturePath=" << EscapeString(s.texturePath) << "\n";
             if (!s.normalMapPath.empty()) {
-                out << "prop.SpriteRenderer2D.NormalMapPath=" << EscapeString(s.normalMapPath) << "\n";
+                out << "prop.Sprite2D.NormalMapPath=" << EscapeString(s.normalMapPath) << "\n";
             }
             if (!s.emissiveMapPath.empty()) {
-                out << "prop.SpriteRenderer2D.EmissiveMapPath=" << EscapeString(s.emissiveMapPath) << "\n";
+                out << "prop.Sprite2D.EmissiveMapPath=" << EscapeString(s.emissiveMapPath) << "\n";
             }
-            out << "prop.SpriteRenderer2D.SliceName=" << EscapeString(s.sliceName) << "\n"
-                << "prop.SpriteRenderer2D.Color=\"" << FormatFloat4(s.color.r) << "," << FormatFloat4(s.color.g) << "," << FormatFloat4(s.color.b) << "," << FormatFloat4(s.color.a) << "\"\n";
+            out << "prop.Sprite2D.SliceName=" << EscapeString(s.sliceName) << "\n"
+                << "prop.Sprite2D.Color=\"" << FormatFloat4(s.color.r) << "," << FormatFloat4(s.color.g) << "," << FormatFloat4(s.color.b) << "," << FormatFloat4(s.color.a) << "\"\n";
             if (s.maskTint.a > 1e-6f || s.maskTint.r > 1e-6f || s.maskTint.g > 1e-6f || s.maskTint.b > 1e-6f) {
-                out << "prop.SpriteRenderer2D.MaskTint=\"" << FormatFloat4(s.maskTint.r) << "," << FormatFloat4(s.maskTint.g) << "," << FormatFloat4(s.maskTint.b) << "," << FormatFloat4(s.maskTint.a) << "\"\n";
+                out << "prop.Sprite2D.MaskTint=\"" << FormatFloat4(s.maskTint.r) << "," << FormatFloat4(s.maskTint.g) << "," << FormatFloat4(s.maskTint.b) << "," << FormatFloat4(s.maskTint.a) << "\"\n";
             }
-            out << "prop.SpriteRenderer2D.Size=\"" << FormatFloat4(s.size.x) << "," << FormatFloat4(s.size.y) << "\"\n"
-                << "prop.SpriteRenderer2D.Pivot=\"" << FormatFloat4(s.pivot.x) << "," << FormatFloat4(s.pivot.y) << "\"\n"
-                << "prop.SpriteRenderer2D.UvRect=\"" << FormatFloat4(s.uvRect.x) << "," << FormatFloat4(s.uvRect.y) << "," << FormatFloat4(s.uvRect.z) << "," << FormatFloat4(s.uvRect.w) << "\"\n"
-                << "prop.SpriteRenderer2D.NineSliceBorders=\"" << FormatFloat4(s.nineSliceBorders.x) << "," << FormatFloat4(s.nineSliceBorders.y) << "," << FormatFloat4(s.nineSliceBorders.z) << "," << FormatFloat4(s.nineSliceBorders.w) << "\"\n"
-                << "prop.SpriteRenderer2D.FlipX=\"" << (s.flipX ? "true" : "false") << "\"\n"
-                << "prop.SpriteRenderer2D.FlipY=\"" << (s.flipY ? "true" : "false") << "\"\n"
-                << "prop.SpriteRenderer2D.YSort=\"" << (s.ySortEnabled ? "true" : "false") << "\"\n"
-                << "prop.SpriteRenderer2D.PixelSnap=\"" << (s.pixelSnap ? "true" : "false") << "\"\n"
-                << "prop.SpriteRenderer2D.BillboardMode=\"" << bbStr << "\"\n"
-                << "prop.SpriteRenderer2D.SortingOrder=\"" << s.sortingOrder << "\"\n";
+            out << "prop.Sprite2D.Size=\"" << FormatFloat4(s.size.x) << "," << FormatFloat4(s.size.y) << "\"\n"
+                << "prop.Sprite2D.Pivot=\"" << FormatFloat4(s.pivot.x) << "," << FormatFloat4(s.pivot.y) << "\"\n"
+                << "prop.Sprite2D.UvRect=\"" << FormatFloat4(s.uvRect.x) << "," << FormatFloat4(s.uvRect.y) << "," << FormatFloat4(s.uvRect.z) << "," << FormatFloat4(s.uvRect.w) << "\"\n"
+                << "prop.Sprite2D.NineSliceBorders=\"" << FormatFloat4(s.nineSliceBorders.x) << "," << FormatFloat4(s.nineSliceBorders.y) << "," << FormatFloat4(s.nineSliceBorders.z) << "," << FormatFloat4(s.nineSliceBorders.w) << "\"\n"
+                << "prop.Sprite2D.FlipX=\"" << (s.flipX ? "true" : "false") << "\"\n"
+                << "prop.Sprite2D.FlipY=\"" << (s.flipY ? "true" : "false") << "\"\n"
+                << "prop.Sprite2D.YSort=\"" << (s.ySortEnabled ? "true" : "false") << "\"\n"
+                << "prop.Sprite2D.PixelSnap=\"" << (s.pixelSnap ? "true" : "false") << "\"\n"
+                << "prop.Sprite2D.BillboardMode=\"" << bbStr << "\"\n"
+                << "prop.Sprite2D.SortingOrder=\"" << s.sortingOrder << "\"\n";
+        }
+        if (e.animatedSprite2D.has_value()) {
+            const auto& as = *e.animatedSprite2D;
+            out << "card.add=\"AnimatedSprite2D\"\n"
+                << "prop.AnimatedSprite2D.AtlasPath=" << EscapeString(as.atlasPath) << "\n"
+                << "prop.AnimatedSprite2D.Animation=" << EscapeString(as.animation) << "\n"
+                << "prop.AnimatedSprite2D.Frame=\"" << as.frame << "\"\n"
+                << "prop.AnimatedSprite2D.Playing=\"" << (as.playing ? "true" : "false") << "\"\n"
+                << "prop.AnimatedSprite2D.SpeedScale=\"" << FormatFloat4(as.speedScale) << "\"\n"
+                << "prop.AnimatedSprite2D.Color=\"" << FormatFloat4(as.color.r) << "," << FormatFloat4(as.color.g) << "," << FormatFloat4(as.color.b) << "," << FormatFloat4(as.color.a) << "\"\n"
+                << "prop.AnimatedSprite2D.Size=\"" << FormatFloat4(as.size.x) << "," << FormatFloat4(as.size.y) << "\"\n"
+                << "prop.AnimatedSprite2D.Pivot=\"" << FormatFloat4(as.pivot.x) << "," << FormatFloat4(as.pivot.y) << "\"\n"
+                << "prop.AnimatedSprite2D.Offset=\"" << FormatFloat4(as.offset.x) << "," << FormatFloat4(as.offset.y) << "\"\n"
+                << "prop.AnimatedSprite2D.FlipH=\"" << (as.flipH ? "true" : "false") << "\"\n"
+                << "prop.AnimatedSprite2D.FlipV=\"" << (as.flipV ? "true" : "false") << "\"\n"
+                << "prop.AnimatedSprite2D.YSort=\"" << (as.ySortEnabled ? "true" : "false") << "\"\n"
+                << "prop.AnimatedSprite2D.PixelSnap=\"" << (as.pixelSnap ? "true" : "false") << "\"\n"
+                << "prop.AnimatedSprite2D.SortingOrder=\"" << as.sortingOrder << "\"\n"
+                << "prop.AnimatedSprite2D.SpriteFramesSpec=" << EscapeString(as.spriteFramesSpec) << "\n";
+        }
+        if (e.animationPlayer.has_value()) {
+            const auto& ap = *e.animationPlayer;
+            out << "card.add=\"AnimationPlayer\"\n"
+                << "prop.AnimationPlayer.AssignedAnimation=" << EscapeString(ap.assignedAnimation) << "\n"
+                << "prop.AnimationPlayer.Autoplay=" << EscapeString(ap.autoplay) << "\n"
+                << "prop.AnimationPlayer.Playing=\"" << (ap.playing ? "true" : "false") << "\"\n"
+                << "prop.AnimationPlayer.SpeedScale=\"" << FormatFloat4(ap.speedScale) << "\"\n"
+                << "prop.AnimationPlayer.CurrentTime=\"" << FormatFloat4(ap.currentTimeSec) << "\"\n"
+                << "prop.AnimationPlayer.RootNodePath=" << EscapeString(ap.rootNodePath) << "\n"
+                << "prop.AnimationPlayer.AnimationsSpec=" << EscapeString(ap.animationsSpec) << "\n";
+        }
+        if (e.animationTree.has_value()) {
+            const auto& at = *e.animationTree;
+            const char* amStr = (at.advanceMode == 1) ? "Physics" : (at.advanceMode == 2 ? "Manual" : "Idle");
+            out << "card.add=\"AnimationTree\"\n"
+                << "prop.AnimationTree.AnimPlayerPath=" << EscapeString(at.animPlayerPath) << "\n"
+                << "prop.AnimationTree.Active=\"" << (at.active ? "true" : "false") << "\"\n"
+                << "prop.AnimationTree.AdvanceMode=\"" << amStr << "\"\n"
+                << "prop.AnimationTree.InitialState=" << EscapeString(at.initialState) << "\n"
+                << "prop.AnimationTree.TreeSpec=" << EscapeString(at.treeSpec) << "\n";
         }
         if (e.tilemap2D.has_value()) {
             const auto& tm = *e.tilemap2D;
@@ -2878,6 +4665,93 @@ std::string SceneDocument::SerializeToTextV2() const {
                     out << layer.cells[ci];
                 }
                 out << "\n";
+            }
+        }
+        if (e.tilemapGrid.has_value()) {
+            const auto& g = *e.tilemapGrid;
+            out << "card.add=\"TilemapGrid\"\n"
+                << "prop.TilemapGrid.Width=\"" << g.width << "\"\n"
+                << "prop.TilemapGrid.Height=\"" << g.height << "\"\n"
+                << "prop.TilemapGrid.TileSize=\"" << FormatFloat4(g.tileSize) << "\"\n";
+            if (g.cellSizeX > 0.0f) out << "prop.TilemapGrid.CellSizeX=\"" << FormatFloat4(g.cellSizeX) << "\"\n";
+            if (g.cellSizeY > 0.0f) out << "prop.TilemapGrid.CellSizeY=\"" << FormatFloat4(g.cellSizeY) << "\"\n";
+            if (g.gridShape != 0) out << "prop.TilemapGrid.GridShape=\"" << TileGridShapeToStr(g.gridShape) << "\"\n";
+            if (g.ySortEnabled) out << "prop.TilemapGrid.YSort=\"true\"\n";
+            if (!g.tileSetPath.empty()) out << "prop.TilemapGrid.TileSetPath=" << EscapeString(g.tileSetPath) << "\n";
+            out << "prop.TilemapGrid.TilesetPath=" << EscapeString(g.tilesetPath) << "\n"
+                << "prop.TilemapGrid.TilesetCols=\"" << g.tilesetCols << "\"\n"
+                << "prop.TilemapGrid.TilesetRows=\"" << g.tilesetRows << "\"\n";
+        }
+        if (e.tilemapLayer.has_value()) {
+            const auto& l = *e.tilemapLayer;
+            out << "card.add=\"TilemapLayer\"\n"
+                << "prop.TilemapLayer.LayerKind=\"" << TilemapLayerKindToStr(l.layerKind) << "\"\n";
+            if (l.layerMode != 0) out << "prop.TilemapLayer.LayerMode=\"" << TileLayerModeToStr(l.layerMode) << "\"\n";
+            out << "prop.TilemapLayer.SortingOrder=\"" << l.sortingOrder << "\"\n";
+            if (!l.tileSetPath.empty()) out << "prop.TilemapLayer.TileSetPath=" << EscapeString(l.tileSetPath) << "\n";
+            out << "prop.TilemapLayer.TilesetPath=" << EscapeString(l.tilesetPath) << "\n"
+                << "prop.TilemapLayer.TilesetCols=\"" << l.tilesetCols << "\"\n"
+                << "prop.TilemapLayer.TilesetRows=\"" << l.tilesetRows << "\"\n"
+                << "prop.TilemapLayer.Width=\"" << l.width << "\"\n"
+                << "prop.TilemapLayer.Height=\"" << l.height << "\"\n"
+                << "prop.TilemapLayer.TileSize=\"" << FormatFloat4(l.tileSize) << "\"\n";
+            if (std::fabs(l.elevationStepY - 0.35f) > 1e-4f) out << "prop.TilemapLayer.ElevationStepY=\"" << FormatFloat4(l.elevationStepY) << "\"\n";
+            if (l.ySortEnabled) out << "prop.TilemapLayer.YSort=\"true\"\n";
+            if (l.terrainSetId != 1) out << "prop.TilemapLayer.TerrainSetId=\"" << l.terrainSetId << "\"\n";
+            out << "prop.TilemapLayer.AutoTile=\"" << (l.autoTileEnabled ? "true" : "false") << "\"\n"
+                << "prop.TilemapLayer.CollisionEnabled=\"" << (l.collisionEnabled ? "true" : "false") << "\"\n"
+                << "prop.TilemapLayer.OneWayPlatform=\"" << (l.oneWayPlatform ? "true" : "false") << "\"\n"
+                << "prop.TilemapLayer.CollisionLayer=\"" << l.collisionLayer << "\"\n"
+                << "prop.TilemapLayer.Color=\"" << FormatFloat4(l.tileColor.r) << "," << FormatFloat4(l.tileColor.g) << "," << FormatFloat4(l.tileColor.b) << "," << FormatFloat4(l.tileColor.a) << "\"\n";
+            if (!l.chunks.empty()) {
+                std::vector<const TileChunk16*> sorted;
+                sorted.reserve(l.chunks.size());
+                for (const auto& [_, ch] : l.chunks) {
+                    if (!ch.IsEmpty()) sorted.push_back(&ch);
+                }
+                std::sort(sorted.begin(), sorted.end(), [](const TileChunk16* a, const TileChunk16* b) {
+                    return (a->cy != b->cy) ? (a->cy < b->cy) : (a->cx < b->cx);
+                });
+                for (const TileChunk16* ch : sorted) {
+                    std::vector<int> ids(ch->tileIds.begin(), ch->tileIds.end());
+                    std::vector<int> flgs(TileChunk16::kCellCount, 0);
+                    bool anyFlags = false;
+                    for (int ci = 0; ci < TileChunk16::kCellCount; ++ci) {
+                        const std::uint32_t fv = ch->flags[static_cast<std::size_t>(ci)];
+                        if (fv != 0u) anyFlags = true;
+                        flgs[static_cast<std::size_t>(ci)] = static_cast<int>(fv);
+                    }
+                    out << "chunk.TilemapLayer=\"" << ch->cx << "," << ch->cy << "|"
+                        << ecs::BlobChunkCodec::EncodeIntGridRleBase64(ids);
+                    if (anyFlags) {
+                        out << "|" << ecs::BlobChunkCodec::EncodeIntGridRleBase64(flgs);
+                    }
+                    out << "\"\n";
+                }
+            }
+            if (l.chunks.empty() && !l.cells.empty()) {
+                out << "blob.TilemapLayer.Cells=\"" << ecs::BlobChunkCodec::EncodeIntGridRleBase64(l.cells) << "\"\n";
+            }
+            if (!l.cellPolygons.empty()) {
+                std::vector<std::pair<std::uint64_t, const TileNavCellPolygon*>> sortedPolys;
+                sortedPolys.reserve(l.cellPolygons.size());
+                for (const auto& [pk, pv] : l.cellPolygons) {
+                    if (pv.normVerts.size() >= 6u) sortedPolys.emplace_back(pk, &pv);
+                }
+                std::sort(sortedPolys.begin(), sortedPolys.end(), [](const auto& a, const auto& b) {
+                    return a.first < b.first;
+                });
+                for (const auto& [pk, pv] : sortedPolys) {
+                    const int ptx = static_cast<int>(static_cast<std::int32_t>(pk >> 32u));
+                    const int pty = static_cast<int>(static_cast<std::int32_t>(pk & 0xFFFFFFFFu));
+                    out << "navpoly.TilemapLayer=\"" << ptx << "," << pty << "|"
+                        << (pv->invert ? "block|" : "walk|");
+                    for (std::size_t vi = 0u; vi < pv->normVerts.size(); ++vi) {
+                        if (vi > 0u) out << ',';
+                        out << FormatFloat4(pv->normVerts[vi]);
+                    }
+                    out << "\"\n";
+                }
             }
         }
         if (e.dirLight3D.has_value()) {
@@ -2923,13 +4797,20 @@ std::string SceneDocument::SerializeToTextV2() const {
                 << "prop.WorldEnvironment.FogDensity=\"" << FormatFloat4(env.fogDensity) << "\"\n"
                 << "prop.WorldEnvironment.FogColor=\"" << FormatFloat4(env.fogColor.r) << "," << FormatFloat4(env.fogColor.g) << "," << FormatFloat4(env.fogColor.b) << "," << FormatFloat4(env.fogColor.a) << "\"\n";
         }
-        if (e.collider2D.has_value()) {
-            const auto& c = *e.collider2D;
-            out << "card.add=\"Collider2D\"\n"
-                << "prop.Collider2D.HalfExtents=\"" << FormatFloat4(c.halfExtents.x) << "," << FormatFloat4(c.halfExtents.y) << "\"\n"
-                << "prop.Collider2D.Offset=\"" << FormatFloat4(c.offset.x) << "," << FormatFloat4(c.offset.y) << "\"\n"
-                << "prop.Collider2D.IsTrigger=\"" << (c.isTrigger ? "true" : "false") << "\"\n"
-                << "prop.Collider2D.LayerMask=\"" << c.layerMask << "\"\n";
+        if (e.collision2D.has_value()) {
+            const auto& c = *e.collision2D;
+            const char* shStr = (c.shapeKind == 1) ? "Circle" : (c.shapeKind == 2 ? "Capsule" : "Box");
+            const char* rlStr = (c.role == 1) ? "Hitbox" : (c.role == 2 ? "Hurtbox" : (c.role == 3 ? "Trigger" : "Body"));
+            out << "card.add=\"Collision2D\"\n"
+                << "prop.Collision2D.Shape=\"" << shStr << "\"\n"
+                << "prop.Collision2D.Role=\"" << rlStr << "\"\n"
+                << "prop.Collision2D.HalfExtents=\"" << FormatFloat4(c.halfExtents.x) << "," << FormatFloat4(c.halfExtents.y) << "\"\n"
+                << "prop.Collision2D.Radius=\"" << FormatFloat4(c.radius) << "\"\n"
+                << "prop.Collision2D.Offset=\"" << FormatFloat4(c.offset.x) << "," << FormatFloat4(c.offset.y) << "\"\n"
+                << "prop.Collision2D.IsTrigger=\"" << (c.isTrigger ? "true" : "false") << "\"\n"
+                << "prop.Collision2D.Disabled=\"" << (c.disabled ? "true" : "false") << "\"\n"
+                << "prop.Collision2D.OneWayCollision=\"" << (c.oneWayCollision ? "true" : "false") << "\"\n"
+                << "prop.Collision2D.LayerMask=\"" << c.layerMask << "\"\n";
         }
         if (e.collider3D.has_value()) {
             const auto& c = *e.collider3D;
@@ -3010,8 +4891,32 @@ std::string SceneDocument::SerializeToTextV2() const {
                 << "prop.MotionScene.StateMachine=" << EscapeString(ms.stateMachine) << "\n"
                 << "prop.MotionScene.AutoPlay=\"" << (ms.autoPlay ? "true" : "false") << "\"\n"
                 << "prop.MotionScene.Speed=\"" << FormatFloat4(ms.speed) << "\"\n"
+                << "prop.MotionScene.PixelsPerUnit=\"" << FormatFloat4(ms.pixelsPerUnit) << "\"\n"
                 << "prop.MotionScene.WorldSpace3D=\"" << (ms.worldSpace3D ? "true" : "false") << "\"\n"
                 << "prop.MotionScene.SyncHitboxes=\"" << (ms.syncHitboxesToPhysics ? "true" : "false") << "\"\n";
+        }
+        if (e.animator2D.has_value()) {
+            const auto& a2 = *e.animator2D;
+            out << "card.add=\"Animator2D\"\n"
+                << "prop.Animator2D.ControllerPath=" << EscapeString(a2.controllerPath) << "\n"
+                << "prop.Animator2D.InitialState=" << EscapeString(a2.initialState) << "\n"
+                << "prop.Animator2D.AutoPlay=\"" << (a2.autoPlay ? "true" : "false") << "\"\n"
+                << "prop.Animator2D.Speed=\"" << FormatFloat4(a2.speed) << "\"\n"
+                << "prop.Animator2D.DirectionIndex=\"" << a2.directionIndex << "\"\n"
+                << "prop.Animator2D.SyncSpriteRenderer=\"" << (a2.syncSpriteRenderer ? "true" : "false") << "\"\n"
+                << "prop.Animator2D.SyncHitboxes=\"" << (a2.syncHitboxesToPhysics ? "true" : "false") << "\"\n"
+                << "prop.Animator2D.PixelsPerUnit=\"" << FormatFloat4(a2.pixelsPerUnit) << "\"\n";
+        }
+        if (e.socket2D.has_value()) {
+            const auto& sm = *e.socket2D;
+            out << "card.add=\"Socket2D\"\n"
+                << "prop.Socket2D.SocketName=" << EscapeString(sm.socketName) << "\n"
+                << "prop.Socket2D.SortingOrderOffset=\"" << sm.sortingOrderOffset << "\"\n"
+                << "prop.Socket2D.SyncRotation=\"" << (sm.syncRotation ? "true" : "false") << "\"\n"
+                << "prop.Socket2D.SyncFlip=\"" << (sm.syncFlip ? "true" : "false") << "\"\n"
+                << "prop.Socket2D.InheritVisibility=\"" << (sm.inheritVisibility ? "true" : "false") << "\"\n"
+                << "prop.Socket2D.InheritMaskTint=\"" << (sm.inheritMaskTint ? "true" : "false") << "\"\n"
+                << "prop.Socket2D.TriggerEvent=" << EscapeString(sm.triggerEvent) << "\n";
         }
         if (e.characterBody2D.has_value()) {
             const auto& cb = *e.characterBody2D;
@@ -3042,7 +4947,14 @@ std::string SceneDocument::SerializeToTextV2() const {
                 << "prop.ParticleEmitter2D.StartSize=\"" << FormatFloat4(pe.startSize) << "\"\n"
                 << "prop.ParticleEmitter2D.EndSize=\"" << FormatFloat4(pe.endSize) << "\"\n"
                 << "prop.ParticleEmitter2D.GravityY=\"" << FormatFloat4(pe.gravityY) << "\"\n"
-                << "prop.ParticleEmitter2D.Emitting=\"" << (pe.emitting ? "true" : "false") << "\"\n";
+                << "prop.ParticleEmitter2D.Emitting=\"" << (pe.emitting ? "true" : "false") << "\"\n"
+                << "prop.ParticleEmitter2D.TexturePath=" << EscapeString(pe.texturePath) << "\n"
+                << "prop.ParticleEmitter2D.SliceNamesCsv=" << EscapeString(pe.sliceNamesCsv) << "\n"
+                << "prop.ParticleEmitter2D.FrameFps=\"" << FormatFloat4(pe.frameFps) << "\"\n"
+                << "prop.ParticleEmitter2D.BlendMode=\"" << pe.blendMode << "\"\n"
+                << "prop.ParticleEmitter2D.SortingOrder=\"" << pe.sortingOrder << "\"\n"
+                << "prop.ParticleEmitter2D.IntervalJitter=\"" << FormatFloat4(pe.intervalJitter) << "\"\n"
+                << "prop.ParticleEmitter2D.BurstCount=\"" << pe.burstCount << "\"\n";
         }
         if (e.particleEmitter3D.has_value()) {
             const auto& pe = *e.particleEmitter3D;
@@ -3374,21 +5286,21 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
             else if (key == "worldenv.fog_color") { (void)ParseColorCsv(val, cur->worldEnvironment->fogColor); }
             else if (key == "worldenv.exposure" && ParseDoubleSv(val, dv)) cur->worldEnvironment->exposure = static_cast<float>(dv);
         } else if (key.rfind("collider2d.", 0) == 0) {
-            if (!cur->collider2D.has_value()) cur->collider2D.emplace();
+            if (!cur->collision2D.has_value()) cur->collision2D.emplace();
             if (key == "collider2d.extents") {
                 const auto p = SplitCsv(val);
                 double x = 0.5, y = 0.5;
                 if (p.size() >= 2u && ParseDoubleSv(p[0], x) && ParseDoubleSv(p[1], y)) {
-                    cur->collider2D->halfExtents = {static_cast<float>(x), static_cast<float>(y)};
+                    cur->collision2D->halfExtents = {static_cast<float>(x), static_cast<float>(y)};
                 }
             } else if (key == "collider2d.offset") {
                 const auto p = SplitCsv(val);
                 double x = 0, y = 0;
                 if (p.size() >= 2u && ParseDoubleSv(p[0], x) && ParseDoubleSv(p[1], y)) {
-                    cur->collider2D->offset = {static_cast<float>(x), static_cast<float>(y)};
+                    cur->collision2D->offset = {static_cast<float>(x), static_cast<float>(y)};
                 }
-            } else if (key == "collider2d.trigger") cur->collider2D->isTrigger = (val == "true");
-            else if (key == "collider2d.layer") { std::uint64_t u = 1; if (ParseU64Sv(val, u)) cur->collider2D->layerMask = static_cast<std::uint32_t>(u); }
+            } else if (key == "collider2d.trigger") cur->collision2D->isTrigger = (val == "true");
+            else if (key == "collider2d.layer") { std::uint64_t u = 1; if (ParseU64Sv(val, u)) cur->collision2D->layerMask = static_cast<std::uint32_t>(u); }
         } else if (key.rfind("collider3d.", 0) == 0) {
             if (!cur->collider3D.has_value()) cur->collider3D.emplace();
             std::int64_t iv = 0;
@@ -3501,7 +5413,9 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
         } else if (key == "card.add") {
             std::string cid;
             if (!UnescapeString(val, cid)) cid = std::string(val);
-            if (cid == "BoxCollider2D") cid = "Collider2D";
+            if (cid == "SpriteRenderer2D") cid = "Sprite2D";
+            else if (cid == "BoxCollider2D" || cid == "Collider2D") cid = "Collision2D";
+            else if (cid == "SocketMount" || cid == "SocketAttachment") cid = "Socket2D";
             else if (cid == "BoxCollider3D") cid = "Collider3D";
             if (cid != "Transform" && !HasComponentByName(*cur, cid)) {
                 if (!AddComponentByName(*cur, cid)) {
@@ -3518,6 +5432,71 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
                     }
                 }
             }
+        } else if (key == "chunk.TilemapLayer") {
+            std::string rawStr;
+            if (!UnescapeString(val, rawStr)) rawStr = std::string(val);
+            if (!cur->tilemapLayer.has_value()) cur->tilemapLayer.emplace();
+            const std::size_t p1 = rawStr.find('|');
+            if (p1 != std::string::npos) {
+                const std::string coordStr = rawStr.substr(0u, p1);
+                const std::size_t cm = coordStr.find(',');
+                if (cm != std::string::npos) {
+                    int cx = 0, cy = 0;
+                    std::int64_t t64 = 0;
+                    if (ParseI64Sv(coordStr.substr(0u, cm), t64)) cx = static_cast<int>(t64);
+                    if (ParseI64Sv(coordStr.substr(cm + 1u), t64)) cy = static_cast<int>(t64);
+                    const std::size_t p2 = rawStr.find('|', p1 + 1u);
+                    const std::string idsBlob = (p2 == std::string::npos) ? rawStr.substr(p1 + 1u) : rawStr.substr(p1 + 1u, p2 - (p1 + 1u));
+                    const std::string flagsBlob = (p2 == std::string::npos) ? std::string{} : rawStr.substr(p2 + 1u);
+                    std::vector<int> ids;
+                    if (ecs::BlobChunkCodec::DecodeIntGridRleBase64(idsBlob, ids)) {
+                        TileChunk16 ch{};
+                        ch.cx = cx;
+                        ch.cy = cy;
+                        for (std::size_t i = 0u; i < ids.size() && i < TileChunk16::kCellCount; ++i) {
+                            ch.tileIds[i] = ids[i];
+                        }
+                        if (!flagsBlob.empty()) {
+                            std::vector<int> flgs;
+                            if (ecs::BlobChunkCodec::DecodeIntGridRleBase64(flagsBlob, flgs)) {
+                                for (std::size_t i = 0u; i < flgs.size() && i < TileChunk16::kCellCount; ++i) {
+                                    ch.flags[i] = static_cast<std::uint32_t>(flgs[i]);
+                                }
+                            }
+                        }
+                        if (!ch.IsEmpty()) {
+                            cur->tilemapLayer->chunks[TilemapLayerComponent::PackChunkKey(cx, cy)] = std::move(ch);
+                        }
+                    }
+                }
+            }
+        } else if (key == "navpoly.TilemapLayer") {
+            std::string rawStr;
+            if (!UnescapeString(val, rawStr)) rawStr = std::string(val);
+            if (!cur->tilemapLayer.has_value()) cur->tilemapLayer.emplace();
+            const std::size_t p1 = rawStr.find('|');
+            const std::size_t p2 = (p1 != std::string::npos) ? rawStr.find('|', p1 + 1u) : std::string::npos;
+            if (p1 != std::string::npos && p2 != std::string::npos) {
+                const std::string coordStr = rawStr.substr(0u, p1);
+                const std::size_t cm = coordStr.find(',');
+                if (cm != std::string::npos) {
+                    std::int64_t tx64 = 0, ty64 = 0;
+                    if (ParseI64Sv(coordStr.substr(0u, cm), tx64) && ParseI64Sv(coordStr.substr(cm + 1u), ty64)) {
+                        const std::string modeStr = rawStr.substr(p1 + 1u, p2 - (p1 + 1u));
+                        const bool invert = (modeStr == "block" || modeStr == "1");
+                        const auto ptsTok = SplitCsv(std::string_view(rawStr).substr(p2 + 1u));
+                        std::vector<float> verts;
+                        verts.reserve(ptsTok.size());
+                        for (std::string_view t : ptsTok) {
+                            double dv = 0.0;
+                            if (ParseDoubleSv(t, dv)) verts.push_back(std::clamp(static_cast<float>(dv), 0.0f, 1.0f));
+                        }
+                        if (verts.size() >= 6u && (verts.size() % 2u) == 0u) {
+                            cur->tilemapLayer->SetCellNavPolygon(static_cast<int>(tx64), static_cast<int>(ty64), invert, std::move(verts));
+                        }
+                    }
+                }
+            }
         } else if (key.rfind("blob.", 0) == 0) {
             const std::string_view rest = key.substr(5u);
             const std::size_t dot = rest.find('.');
@@ -3529,6 +5508,9 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
                 if (compSv == "Tilemap2D" && (propSv == "Cells" || propSv == "cells")) {
                     if (!cur->tilemap2D.has_value()) cur->tilemap2D.emplace();
                     (void)ecs::BlobChunkCodec::DecodeIntGridRleBase64(rawStr, cur->tilemap2D->cells);
+                } else if (compSv == "TilemapLayer" && (propSv == "Cells" || propSv == "cells")) {
+                    if (!cur->tilemapLayer.has_value()) cur->tilemapLayer.emplace();
+                    (void)ecs::BlobChunkCodec::DecodeIntGridRleBase64(rawStr, cur->tilemapLayer->cells);
                 }
             }
         } else if (key.rfind("prop.", 0) == 0) {
@@ -3537,7 +5519,9 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
             if (dot != std::string_view::npos) {
                 std::string compName(rest.substr(0, dot));
                 std::string propName(rest.substr(dot + 1u));
-                if (compName == "BoxCollider2D") compName = "Collider2D";
+                if (compName == "SpriteRenderer2D") compName = "Sprite2D";
+                else if (compName == "BoxCollider2D" || compName == "Collider2D") compName = "Collision2D";
+                else if (compName == "SocketMount" || compName == "SocketAttachment") compName = "Socket2D";
                 else if (compName == "BoxCollider3D") compName = "Collider3D";
                 if (compName != "Transform" && !HasComponentByName(*cur, compName)) {
                     (void)AddComponentByName(*cur, compName);
@@ -3557,8 +5541,8 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
                             return;
                         }
                     }
-                    if ((compName == "SpriteRenderer2D" && propName == "Size") ||
-                        (compName == "Collider2D" && (propName == "HalfExtents" || propName == "Offset")) ||
+                    if (((compName == "Sprite2D" || compName == "AnimatedSprite2D") && (propName == "Size" || propName == "Pivot" || propName == "Offset")) ||
+                        (compName == "Collision2D" && (propName == "HalfExtents" || propName == "Offset")) ||
                         (compName == "UiDocumentMount" && propName == "WorldSize")) {
                         const auto p = SplitCsv(unq);
                         double x = 0, y = 0;
@@ -3598,9 +5582,21 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
                         (void)SetEntityProperty(*cur, compName + "/BodyType", ScenePropertyValue(bt));
                         return;
                     }
-                    if (compName == "Tilemap2D" && propName == "Columns") { propName = "Width"; }
-                    else if (compName == "Tilemap2D" && propName == "Rows") { propName = "Height"; }
-                    else if (compName == "Tilemap2D" && propName == "CellSize") { propName = "TileSize"; }
+                    if ((compName == "Tilemap2D" || compName == "TilemapGrid" || compName == "TilemapLayer") && propName == "Columns") { propName = "Width"; }
+                    else if ((compName == "Tilemap2D" || compName == "TilemapGrid" || compName == "TilemapLayer") && propName == "Rows") { propName = "Height"; }
+                    else if ((compName == "Tilemap2D" || compName == "TilemapGrid" || compName == "TilemapLayer") && propName == "CellSize") { propName = "TileSize"; }
+                    if (compName == "TilemapGrid" && propName == "GridShape") {
+                        (void)SetEntityProperty(*cur, "TilemapGrid/GridShape", ScenePropertyValue(unq));
+                        return;
+                    }
+                    if (compName == "TilemapLayer" && propName == "LayerKind") {
+                        (void)SetEntityProperty(*cur, "TilemapLayer/LayerKind", ScenePropertyValue(unq));
+                        return;
+                    }
+                    if (compName == "TilemapLayer" && propName == "LayerMode") {
+                        (void)SetEntityProperty(*cur, "TilemapLayer/LayerMode", ScenePropertyValue(unq));
+                        return;
+                    }
 
                     if (unq == "true" || unq == "false") {
                         if (SetEntityProperty(*cur, compName + "/" + propName, ScenePropertyValue(unq == "true"))) return;

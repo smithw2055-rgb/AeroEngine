@@ -95,6 +95,7 @@ struct RhiMaterial {
     float emissiveColor[3] = {0.0f, 0.0f, 0.0f};
     float maskTint[4] = {0.0f, 0.0f, 0.0f, 0.0f}; // rgb = tint color, w = mask blend weight [0..1]
     bool packedSpriteMaps = false; // 2D multi-channel sprite maps (normalTex: RG=normal, B=mask, A=AO; emissiveTex: R=spec, GBA=emissive)
+    bool dynamicGeometry = false;  // Skip static mesh VB/IB cache when geometry buffers are dynamically rebuilt per draw
     RhiTextureHandle baseColorTex = kInvalidRhiTexture;
     RhiTextureHandle normalTex = kInvalidRhiTexture;
     RhiTextureHandle metallicRoughnessTex = kInvalidRhiTexture;
@@ -189,7 +190,8 @@ public:
         std::uint32_t height,
         const std::uint8_t* rgbaPixels,
         bool linearFilter = true,
-        bool repeatWrap = true);
+        bool repeatWrap = true,
+        bool keepCpuPixels = true);
     bool UpdateTexture2D(
         RhiTextureHandle handle,
         std::uint32_t width,
@@ -197,6 +199,7 @@ public:
         const std::uint8_t* rgbaPixels);
     void DestroyTexture(RhiTextureHandle handle) noexcept;
     [[nodiscard]] bool HasTexture(RhiTextureHandle handle) const noexcept;
+    [[nodiscard]] std::size_t TextureStorageBytes(RhiTextureHandle handle) const noexcept;
 
     // Dynamic lights, environment & shading mode controls
     void SetPointLights(const RhiPointLight* lights, std::size_t count);
@@ -392,7 +395,7 @@ private:
     bool TryInitD3D11Target(void* externalDevice, void* externalImmediateContext);
     bool TryResizeD3D11Attachments(std::uint32_t newWidth, std::uint32_t newHeight);
     void DestroyD3D11Target() noexcept;
-    void UploadD3D11TextureRecord(CpuTextureRecord& rec);
+    void UploadD3D11TextureRecord(CpuTextureRecord& rec, const std::uint8_t* rgbaPixels);
     bool UpdateD3D11TextureRecord(CpuTextureRecord& rec, const std::uint8_t* rgbaPixels);
     void DestroyD3D11TextureRecord(CpuTextureRecord& rec) noexcept;
     void BeginD3D11ShadowPass();

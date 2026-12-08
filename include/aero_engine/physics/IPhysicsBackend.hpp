@@ -91,6 +91,7 @@ struct TileColliderStrip2D {
     std::uint32_t layer = 1u;
     std::uint32_t mask = 0xFFFFFFFFu;
     bool oneWay = false;
+    std::uint8_t shapeKind = 0u; // 0=Rect, 1=SlopeLeft, 2=SlopeRight, 3=Polygon
 };
 
 // Pure /GR- zero-RTTI 2D Physics Backend SPI

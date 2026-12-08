@@ -941,6 +941,9 @@ int AeroPlayerRun(
                     renderOpts.elapsedTimeSec = static_cast<float>(world.ElapsedTime());
                     renderOpts.liveMotionRuntime = &world.MotionRuntime();
                     renderOpts.liveMotionInstances = &world.MotionInstances();
+                    renderOpts.liveAnim2DRuntime = &world.Anim2DRuntime();
+                    renderOpts.liveAnim2DInstances = &world.Anim2DInstances();
+                    renderOpts.liveParticleBursts2D = &world.LiveParticleBursts2D();
                     renderOpts.liveAnimator3DOverrides = &world.LiveAnimator3DOverrides();
                     renderOpts.liveOverlayQuads2D = &world.LiveOverlayQuads2D();
                     worldRenderer.RenderFlattenedScene(rhi, world.LiveEntities(), renderCam, renderOpts);
@@ -1012,6 +1015,9 @@ int AeroPlayerRun(
                 renderOpts.elapsedTimeSec = static_cast<float>(world.ElapsedTime());
                 renderOpts.liveMotionRuntime = &world.MotionRuntime();
                 renderOpts.liveMotionInstances = &world.MotionInstances();
+                renderOpts.liveAnim2DRuntime = &world.Anim2DRuntime();
+                renderOpts.liveAnim2DInstances = &world.Anim2DInstances();
+                renderOpts.liveParticleBursts2D = &world.LiveParticleBursts2D();
                 renderOpts.liveOverlayQuads2D = &world.LiveOverlayQuads2D();
                 worldRenderer.RenderFlattenedScene(rhi, world.LiveEntities(), renderCam, renderOpts);
             } else {

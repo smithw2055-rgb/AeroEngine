@@ -1,4 +1,5 @@
 #include "aero_engine/assets/GltfLoader.hpp"
+#include "aero_engine/assets/TileSetAsset.hpp"
 #include "aero_engine/audio/AudioEngine.hpp"
 #include "aero_engine/audio/IAudioBackend.hpp"
 #include "aero_engine/navigation/NavMesh3D.hpp"
@@ -1060,9 +1061,9 @@ void TestSceneDocumentAutoWiringInEngineWorld() {
     {
         auto& box2d = doc.CreateEntity("Box2D");
         box2d.localTransform.position = {3.0f, 6.0f, 0.0f};
-        Collider2DData c{};
+        Collision2DData c{};
         c.halfExtents = {0.5f, 0.5f};
-        box2d.collider2D = c;
+        box2d.collision2D = c;
         RigidBody2DData rb{};
         rb.bodyType = 1; // Dynamic
         rb.mass = 1.5f;
@@ -1594,10 +1595,10 @@ void TestBox2DJoltOggQoaAnd2DProductionSuite() {
 
             auto& dummy = combatDoc.CreateEntity("DummyTarget");
             dummy.localTransform.position = {0.0f, 0.0f, 0.0f};
-            Collider2DData dc{};
+            Collision2DData dc{};
             dc.halfExtents = {0.5f, 0.5f};
             dc.layerMask = 1u;
-            dummy.collider2D = dc;
+            dummy.collision2D = dc;
             RigidBody2DData drb{};
             drb.bodyType = 0;
             dummy.rigidBody2D = drb;
@@ -2155,10 +2156,22 @@ void TestUpdateTexture2DAndBatch2DSync() {
         CHECK(spritePx[idx + 0u] > 150u && spritePx[idx + 1u] < 60u && spritePx[idx + 2u] > 90u);
     }
 
-    // 2. Verify SetScriptInstructionBudget + SetEntitiesPosition2DBatch + SetSpritesUvFlip2DBatch under Zero-RTTI (/GR-)
+    AnimationPlayerData playerTracks;
+    AnimationPlayerClip clip;
+    clip.tracks.push_back(AnimationPlayerTrack{"Body", "scale", {{0.0f, "1,2,3"}, {0.5f, "4,5,6"}}});
+    playerTracks.SetClips({clip});
+    const auto parsedClips = playerTracks.ParseClips();
+    CHECK(parsedClips.size() == 1u && parsedClips[0].tracks.size() == 1u);
+    if (parsedClips.size() == 1u && parsedClips[0].tracks.size() == 1u) {
+        const auto& keys = parsedClips[0].tracks[0].keys;
+        CHECK(keys.size() == 2u && keys[0].value == "1,2,3" && keys[1].value == "4,5,6");
+    }
+
+    // 2. Verify the scripting hooks under Zero-RTTI (/GR-).
     realscript::game::GameApi emptyApi = realscript::game::createIsolatedGameApi();
     RegisterEngineScriptBindings(emptyApi);
     bool batchCallbackRan = false;
+    bool collisionUpdatesApplied = false;
     emptyApi.function("Test", "RunBatchChecks", [&]() -> bool {
         batchCallbackRan = true;
         if (!EngineWorld::ScriptHookSetScriptInstructionBudget(4'200'000)) return false;
@@ -2172,6 +2185,8 @@ void TestUpdateTexture2DAndBatch2DSync() {
         const std::vector<bool> flips = {false, true, false};
         if (EngineWorld::ScriptHookSetEntitiesPosition2DBatch(ids, xs, ys, 3) != 3) return false;
         if (EngineWorld::ScriptHookSetSpritesUvFlip2DBatch(ids, u0s, v0s, u1s, v1s, flips, 3) != 3) return false;
+        collisionUpdatesApplied = EngineWorld::ScriptHookSetCollisionLayer2D(2, 0x4000) &&
+            EngineWorld::ScriptHookSetCollisionSize2D(2, 0.75, 1.25);
         return true;
     });
 
@@ -2207,7 +2222,8 @@ void TestUpdateTexture2DAndBatch2DSync() {
     doc.SetSceneName("Batch2DSyncScene");
     auto& e1 = doc.CreateEntity("U0", 0u, 1u);
     e1.scripts.push_back(ScriptComponentData{"Game::BatchTester", true, {}});
-    (void)doc.CreateEntity("U1", 0u, 2u);
+    auto& e2 = doc.CreateEntity("U1", 0u, 2u);
+    e2.collision2D.emplace();
     (void)doc.CreateEntity("U2", 0u, 3u);
 
     EngineWorld world;
@@ -2216,6 +2232,10 @@ void TestUpdateTexture2DAndBatch2DSync() {
     std::string initErr;
     CHECK(world.InitializeFromProgram(prog, doc, realscript::game::SceneExecutionMode::Play, nullptr, &initErr));
     CHECK(batchCallbackRan);
+    CHECK(collisionUpdatesApplied);
+    const auto* updatedBody = world.Physics().FindBody2D(2u);
+    CHECK(updatedBody && updatedBody->layer == 0x4000u);
+    CHECK(updatedBody && updatedBody->halfExtents.x == 0.75 && updatedBody->halfExtents.y == 1.25);
     CHECK(world.ScriptInstructionBudget() == 4'200'000u);
 
     CHECK(world.LiveEntities().size() == 3u);
@@ -2226,9 +2246,546 @@ void TestUpdateTexture2DAndBatch2DSync() {
     CHECK(std::fabs(u1.sprite2D->uvRect.x - 0.25f) < 1e-4f && std::fabs(u1.sprite2D->uvRect.w - 0.75f) < 1e-4f);
 }
 
+void TestUnifiedMotionSpriteSocketAndSceneSink() {
+    using namespace aero_engine;
+    using namespace aero::motion;
+
+    // 1. Build an in-memory zero-copy MotionDocumentView containing:
+    //    - Node 0: Slot "BodySprite" with 2 SpriteFrames (Hold frame animation)
+    //    - Node 1: Socket "Hand_R" animated X from 100->200 (px) & Y=100 (artboard 200x200, PPU=100 -> local X 0->+1.0)
+    //    - Node 2: UiTargetRef "BridgeTarget/Transform/Position.X" driving another entity via EngineWorldMotionSink
+    std::vector<char> strPool;
+    auto intern = [&](std::string_view s) -> StrRef32 {
+        StrRef32 r{};
+        r.byteOffset = static_cast<std::uint32_t>(strPool.size());
+        r.byteLen = static_cast<std::uint32_t>(s.size());
+        r.nameHash64 = HashMotionName64(s);
+        strPool.insert(strPool.end(), s.begin(), s.end());
+        strPool.push_back('\0');
+        return r;
+    };
+
+    MotionArtboardDef ab{};
+    ab.name = intern("UnifiedKnight");
+    ab.width = 200.0f;
+    ab.height = 200.0f;
+    ab.nodesRange = {0u, 3u};
+    ab.clipsRange = {0u, 1u};
+    ab.defaultClipIdx = 0u;
+
+    std::vector<MotionNodeDef> nodes(3u);
+    nodes[0].name = intern("BodySprite");
+    nodes[0].kind = MotionNodeKind::Slot;
+    nodes[0].x = 100.0f;
+    nodes[0].y = 100.0f;
+    nodes[0].scaleX = 1.0f;
+    nodes[0].scaleY = 1.0f;
+    nodes[0].opacity = 1.0f;
+
+    nodes[1].name = intern("Hand_R");
+    nodes[1].kind = MotionNodeKind::Socket;
+    nodes[1].x = 100.0f;
+    nodes[1].y = 100.0f;
+    nodes[1].scaleX = 1.0f;
+    nodes[1].scaleY = 1.0f;
+    nodes[1].opacity = 1.0f;
+
+    nodes[2].name = intern("BridgeTarget/Transform/Position.X");
+    nodes[2].kind = MotionNodeKind::UiTargetRef;
+    nodes[2].scaleX = 1.0f;
+    nodes[2].scaleY = 1.0f;
+    nodes[2].opacity = 1.0f;
+
+    MotionSlotDef sl{};
+    sl.name = intern("BodySlot");
+    sl.anchorNodeIdx = 0u;
+    sl.defaultAttachmentIdx = 0u;
+
+    std::vector<MotionSpriteFrameDef> sframes(2u);
+    sframes[0].textureUri = intern("missing_dummy_0.png");
+    sframes[0].sliceName = intern("Idle_0");
+    sframes[0].ownerNodeIdx = 0u;
+    sframes[1].textureUri = intern("missing_dummy_1.png");
+    sframes[1].sliceName = intern("Atk_1");
+    sframes[1].ownerNodeIdx = 0u;
+
+    std::vector<MotionKeyFrameDef> kfs(6u);
+    kfs[0].timeSec = 0.0f; kfs[0].scalarValue = 0.0f; kfs[0].interpKind = MotionInterpKind::Hold;
+    kfs[1].timeSec = 0.1f; kfs[1].scalarValue = 1.0f; kfs[1].interpKind = MotionInterpKind::Hold;
+    kfs[2].timeSec = 0.0f; kfs[2].scalarValue = 100.0f; kfs[2].interpKind = MotionInterpKind::Linear;
+    kfs[3].timeSec = 0.2f; kfs[3].scalarValue = 200.0f; kfs[3].interpKind = MotionInterpKind::Linear;
+    kfs[4].timeSec = 0.0f; kfs[4].scalarValue = 0.0f; kfs[4].interpKind = MotionInterpKind::Linear;
+    kfs[5].timeSec = 0.2f; kfs[5].scalarValue = 4.0f; kfs[5].interpKind = MotionInterpKind::Linear;
+
+    std::vector<MotionTrackDef> trks(3u);
+    trks[0].targetNodeIdx = 0u; trks[0].propTarget = MotionPropTarget::SlotAttachment; trks[0].valueKind = MotionTrackValueKind::Float; trks[0].keyFramesRange = {0u, 2u};
+    trks[1].targetNodeIdx = 1u; trks[1].propTarget = MotionPropTarget::X; trks[1].valueKind = MotionTrackValueKind::Float; trks[1].keyFramesRange = {2u, 2u};
+    trks[2].targetNodeIdx = 2u; trks[2].propTarget = MotionPropTarget::X; trks[2].valueKind = MotionTrackValueKind::Float; trks[2].keyFramesRange = {4u, 2u};
+
+    MotionClipDef clip{};
+    clip.name = intern("Attack");
+    clip.fps = 10.0f;
+    clip.speed = 1.0f;
+    clip.workStartSec = 0.0f;
+    clip.workEndSec = 0.2f;
+    clip.durationSec = 0.2f;
+    clip.loopMode = MotionLoopMode::OneShot;
+    clip.tracksRange = {0u, 3u};
+
+    MotionClipGroupDef cg{};
+    cg.clipIdx = 0u;
+    cg.groupName = intern("Combat/Sword");
+
+    MotionDocumentView amobView{};
+    amobView.irLayoutHash64 = ComputeMotionIrLayoutHash64();
+    amobView.stringPool = ConstSpan<char>(strPool.data(), strPool.size());
+    amobView.artboards = ConstSpan<MotionArtboardDef>(&ab, 1u);
+    amobView.nodes = ConstSpan<MotionNodeDef>(nodes.data(), nodes.size());
+    amobView.slots = ConstSpan<MotionSlotDef>(&sl, 1u);
+    amobView.spriteFrames = ConstSpan<MotionSpriteFrameDef>(sframes.data(), sframes.size());
+    amobView.keyFrames = ConstSpan<MotionKeyFrameDef>(kfs.data(), kfs.size());
+    amobView.tracks = ConstSpan<MotionTrackDef>(trks.data(), trks.size());
+    amobView.clips = ConstSpan<MotionClipDef>(&clip, 1u);
+    amobView.clipGroups = ConstSpan<MotionClipGroupDef>(&cg, 1u);
+
+    auto docOwner = std::make_shared<MotionDocumentOwner>();
+    docOwner->AssignExternalView(reinterpret_cast<const std::uint8_t*>(&ab), sizeof(ab), amobView);
+    CHECK(docOwner->Valid());
+
+    // 2. Build SceneDocument with Hero (MotionScene) -> Weapon (SocketMount="Hand_R") + BridgeTarget
+    SceneDocument sdoc;
+    sdoc.SetSceneName("SocketAndSinkTest");
+    auto& hero = sdoc.CreateEntity("Hero", 0u, 1u);
+    MotionSceneData ms{};
+    ms.sourcePath = "mem://unified_knight.amob";
+    ms.autoPlay = true;
+    ms.pixelsPerUnit = 100.0f;
+    hero.motionScene = ms;
+
+    auto& weapon = sdoc.CreateEntity("Weapon", 1u, 2u);
+    Socket2DData sm{};
+    sm.socketName = "Hand_R";
+    sm.sortingOrderOffset = 3;
+    weapon.socket2D = sm;
+    weapon.sprite2D = Sprite2DData{};
+
+    auto& bridge = sdoc.CreateEntity("Bridge", 0u, 3u);
+    bridge.uniqueName = "BridgeTarget";
+
+    // Verify SceneDocument round-trip of SocketMount
+    const std::string asceneTxt = sdoc.SerializeToText();
+    SceneDocument reparsed;
+    CHECK(reparsed.ParseFromText(asceneTxt, nullptr));
+    const EntityRecord* repWeapon = reparsed.FindEntity(2u);
+    CHECK(repWeapon && repWeapon->socket2D.has_value() && repWeapon->socket2D->socketName == "Hand_R" &&
+          repWeapon->socket2D->sortingOrderOffset == 3);
+
+    // 3. Run EngineWorld PlayFrame and verify SocketMount follow + Scene Sink + WorldRenderer quad emission
+    EngineWorld world;
+    world.RegisterMotionDocumentMemory("mem://unified_knight.amob", docOwner);
+    realscript::game::GameApi api = realscript::game::createIsolatedGameApi();
+    RegisterEngineScriptBindings(api);
+    BytecodeBuilder eb("EmptyMotionTest");
+    realscript::runtime::RuntimeError linkErr{};
+    auto linked = realscript::runtime::ProgramImage::link({eb.mod}, linkErr, true);
+    CHECK(linked.has_value());
+    if (!linked.has_value()) return;
+    auto progImg = std::make_shared<const realscript::runtime::ProgramImage>(std::move(*linked));
+    const auto prog = realscript::game::GameProgram::fromProgramImage(
+        progImg, api.bindings(), {}, api.heap(), api.nativeHandles());
+    std::string initErr;
+    CHECK(world.InitializeFromProgram(prog, reparsed, realscript::game::SceneExecutionMode::Play, nullptr, &initErr));
+
+    world.StepPlayFrame(0.15);
+    CHECK(world.LiveEntities().size() == 3u);
+    const EntityRecord& liveWeapon = world.LiveEntities()[1].resolved;
+    const EntityRecord& liveBridge = world.LiveEntities()[2].resolved;
+    CHECK(std::fabs(liveWeapon.localTransform.position.x - 0.75f) < 0.05f);
+    CHECK(liveWeapon.sprite2D.has_value() && liveWeapon.sprite2D->sortingOrder == 13);
+    CHECK(std::fabs(liveBridge.localTransform.position.x - 3.0f) < 0.1f);
+
+    // Verify WorldRenderer submits SpriteFrame quad (instead of placeholder) for Slot node
+    WorldRenderer renderer;
+    LightRhiTarget rhiTarget;
+    CHECK(rhiTarget.Initialize(128u, 128u, false));
+    WorldRenderOptions ropts{};
+    ropts.liveMotionRuntime = &world.MotionRuntime();
+    ropts.liveMotionInstances = &world.MotionInstances();
+    ViewportCamera cam{};
+    cam.projection = CameraProjectionKind::Orthographic2D;
+    cam.orthoHalfHeight = 2.0f;
+    renderer.RenderFlattenedScene(rhiTarget, world.LiveEntities(), cam, ropts);
+    CHECK(renderer.LastSpriteBatchQuadCount() >= 2u);
+}
+
+void TestPreviewSpriteVisibility() {
+    using namespace aero_engine;
+    SceneDocument scene;
+    scene.CreateEntity("Visible").sprite2D = SpriteRenderer2D{};
+    auto& distant = scene.CreateEntity("Distant");
+    distant.localTransform.position.x = 100.0f;
+    distant.sprite2D = SpriteRenderer2D{};
+    const auto entities = scene.Flatten();
+
+    LightRhiTarget target;
+    CHECK(target.Initialize(128u, 128u, false));
+    WorldRenderer renderer;
+    WorldRenderOptions options{};
+    options.cullOffscreenSprites = true;
+    ViewportCamera camera{};
+    camera.projection = CameraProjectionKind::Orthographic2D;
+    camera.orthoHalfHeight = 2.0f;
+    camera.position = {0.0f, 0.0f, 10.0f};
+    camera.target = {0.0f, 0.0f, 0.0f};
+    renderer.RenderFlattenedScene(target, entities, camera, options);
+    CHECK(renderer.LastSpriteBatchQuadCount() == 1u);
+    camera.position.x = 100.0f;
+    camera.target.x = 100.0f;
+    renderer.RenderFlattenedScene(target, entities, camera, options);
+    CHECK(renderer.LastSpriteBatchQuadCount() == 1u);
+}
+
+void TestTilemapRuntimeNav2DFlowFieldAndDynamicMask() {
+    using namespace aero_engine;
+    using realscript::semantic::PrimitiveType;
+
+    // Write temporary .atileset to temp folder referenced by SceneDocument
+    namespace fs = std::filesystem;
+    const fs::path tempDir = fs::temp_directory_path() / "aero_tilemap_nav2d_test";
+    std::error_code ec;
+    fs::create_directories(tempDir, ec);
+    const fs::path tsPath = tempDir / "test_nav.atileset";
+    {
+        TileSetAsset ts;
+        ts.name = "NavTest";
+        TileSetTileDef& g = ts.EnsureTile(1);
+        g.walkable = true;
+        g.buildable = true;
+        g.blocksVision = false;
+        g.moveCost = 1.0f;
+        TileSetTileDef& w = ts.EnsureTile(2);
+        w.walkable = false;
+        w.buildable = false;
+        w.blocksVision = true;
+        w.moveCost = 99.0f;
+        CHECK(ts.SaveToFile(tsPath));
+    }
+
+    SceneDocument doc;
+    doc.SetSceneName("Nav2DScene");
+    EntityRecord& grid = doc.CreateEntity("Grid", 0u, 100u);
+    grid.tilemapGrid = TilemapGrid{};
+    grid.tilemapGrid->width = 8;
+    grid.tilemapGrid->height = 8;
+    grid.tilemapGrid->tileSize = 2.0f;
+    grid.tilemapGrid->tileSetPath = tsPath.string();
+
+    EntityRecord& vis = doc.CreateEntity("GroundVisual", 100u, 101u);
+    vis.tilemapLayer = TilemapLayerComponent{};
+    vis.tilemapLayer->layerKind = static_cast<int>(TilemapLayerKind::Visual);
+    vis.tilemapLayer->layerMode = static_cast<int>(TileLayerMode::Manual);
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            vis.tilemapLayer->SetCell(x, y, 1, 0u, 8, 8);
+        }
+    }
+    // Wall barrier at x = 3, y = 0..4 (leaving y = 5..7 passable)
+    for (int y = 0; y <= 4; ++y) {
+        vis.tilemapLayer->SetCell(3, y, 2, 0u, 8, 8);
+    }
+
+    EntityRecord& nav = doc.CreateEntity("NavDerived", 100u, 102u);
+    nav.tilemapLayer = TilemapLayerComponent{};
+    nav.tilemapLayer->layerKind = static_cast<int>(TilemapLayerKind::Navigation);
+    nav.tilemapLayer->layerMode = static_cast<int>(TileLayerMode::Derived);
+
+    EntityRecord& mask = doc.CreateEntity("FogMask", 100u, 103u);
+    mask.tilemapLayer = TilemapLayerComponent{};
+    mask.tilemapLayer->layerKind = static_cast<int>(TilemapLayerKind::FogOfWar);
+    mask.tilemapLayer->layerMode = static_cast<int>(TileLayerMode::Manual);
+
+    // Dummy host script so EngineWorld initializes cleanly
+    realscript::game::GameApi emptyApi = realscript::game::createIsolatedGameApi();
+    RegisterEngineScriptBindings(emptyApi);
+    bool navChecksOk = false;
+    emptyApi.function("Test", "RunNavChecks", [&]() -> bool {
+        const std::int64_t gId = EngineWorld::ScriptHookResolveExternalEntityId(100);
+        const std::int64_t mId = EngineWorld::ScriptHookResolveExternalEntityId(103);
+        if (gId <= 0 || mId <= 0) return false;
+        if (EngineWorld::ScriptHookTilemapWorldToCellX(gId, 5.0, 3.0) != 2) return false;
+        if (EngineWorld::ScriptHookTilemapWorldToCellY(gId, 5.0, 3.0) != 1) return false;
+        if (!EngineWorld::ScriptHookTilemapIsWalkable(gId, 1, 1)) return false;
+        if (EngineWorld::ScriptHookTilemapIsWalkable(gId, 3, 2)) return false;
+        if (EngineWorld::ScriptHookTilemapIsBuildable(gId, 3, 2)) return false;
+        if (!EngineWorld::ScriptHookTilemapBlocksVision(gId, 3, 2)) return false;
+        if (!EngineWorld::ScriptHookTilemapCanPlaceFootprint(gId, 0, 0, 2, 2)) return false;
+        if (EngineWorld::ScriptHookTilemapCanPlaceFootprint(gId, 2, 0, 2, 2)) return false;
+
+        const std::int32_t pts = EngineWorld::ScriptHookFindPathGrid2D(gId, 1, 1, 5, 1);
+        if (pts < 3 || EngineWorld::ScriptHookGetPathPointCount2D() != pts) return false;
+        // Must route north above y=4 around the barrier!
+        bool wentAboveBarrier = false;
+        for (std::int32_t i = 0; i < pts; ++i) {
+            const double py = EngineWorld::ScriptHookGetPathPointY2D(i);
+            if (py >= 9.5) wentAboveBarrier = true;
+        }
+        if (!wentAboveBarrier) return false;
+
+        if (!EngineWorld::ScriptHookBuildFlowField2D(gId, 5, 1)) return false;
+        const double fx = EngineWorld::ScriptHookSampleFlowFieldX2D(3.0, 11.0);
+        const double fy = EngineWorld::ScriptHookSampleFlowFieldY2D(3.0, 11.0);
+        if (std::fabs(fx) + std::fabs(fy) < 0.01) return false;
+
+        if (!EngineWorld::ScriptHookTilemapPaintDynamicMask(mId, 4, 4, 1, 2)) return false;
+        if (EngineWorld::ScriptHookTilemapGetTile(mId, 4, 4) != 2) return false;
+        if (EngineWorld::ScriptHookTilemapGetTile(mId, 5, 4) != 2) return false;
+        navChecksOk = true;
+        return true;
+    });
+
+    BytecodeBuilder b("Game");
+    const auto fnRunNav = b.AddExternRef("Test::__rs_native_RunNavChecks", PrimitiveType::Bool, {});
+    realscript::semantic::TypeSymbol testerType{};
+    testerType.moduleName = "Game";
+    testerType.name = "NavTester";
+    testerType.kind = realscript::semantic::TypeKind::Class;
+    testerType.id = realscript::semantic::stableTypeId("Game::NavTester");
+    b.mod.types.push_back(testerType);
+    {
+        FnEmitter em(b.nextSymId++, "NavTester.OnStart", PrimitiveType::Void, {PrimitiveType::Object}, {testerType.id});
+        (void)em.LoadParam(0u, PrimitiveType::Object, testerType.id);
+        (void)em.CallExtern(fnRunNav, PrimitiveType::Bool, {});
+        b.mod.functions.push_back(em.FinishVoid());
+    }
+    doc.FindEntity(100u)->scripts.push_back(ScriptComponentData{"Game::NavTester", true, {}});
+
+    realscript::runtime::RuntimeError linkErr{};
+    auto linked = realscript::runtime::ProgramImage::link({b.mod}, linkErr, true);
+    CHECK(linked.has_value());
+    if (linked.has_value()) {
+        auto progImg = std::make_shared<const realscript::runtime::ProgramImage>(std::move(*linked));
+        const auto prog = realscript::game::GameProgram::fromProgramImage(
+            progImg, emptyApi.bindings(), {}, emptyApi.heap(), emptyApi.nativeHandles());
+        EngineWorld world;
+        std::string initErr;
+        CHECK(world.InitializeFromProgram(prog, doc, realscript::game::SceneExecutionMode::Play, nullptr, &initErr));
+        CHECK(navChecksOk);
+    }
+    fs::remove_all(tempDir, ec);
+}
+
+void TestSubCellNavShapesPathfindingAndWorldPosWalkable() {
+    using namespace aero_engine;
+    using realscript::semantic::PrimitiveType;
+    SceneDocument doc;
+    EntityRecord& gridEnt = doc.CreateEntity("NavShapeGrid", 0u, 300u);
+    gridEnt.tilemapGrid = TilemapGrid{};
+    gridEnt.tilemapGrid->width = 8;
+    gridEnt.tilemapGrid->height = 8;
+    gridEnt.tilemapGrid->tileSize = 1.0f;
+    gridEnt.tilemapGrid->cellSizeX = 1.0f;
+    gridEnt.tilemapGrid->cellSizeY = 1.0f;
+
+    EntityRecord& navEnt = doc.CreateEntity("NavWalkLayer", 300u, 301u);
+    navEnt.tilemapLayer = TilemapLayerComponent{};
+    navEnt.tilemapLayer->layerKind = static_cast<int>(TilemapLayerKind::Navigation);
+    navEnt.tilemapLayer->layerMode = static_cast<int>(TileLayerMode::Manual);
+    // (0,1) full -> (1,1) bottom-left Tri (West & South open, East & North blocked) -> (1,0) full
+    // While (2,1) is unreachable from (0,1) through (1,1) because Tri's East edge is closed and (2,0) is empty!
+    navEnt.tilemapLayer->SetCell(0, 1, 1, 0u, 8, 8);
+    navEnt.tilemapLayer->SetCell(
+        1, 1, 1, TileCellFlagBits::PackWithNav(false, false, 0u, 0, 0, static_cast<int>(TileNavShape::Tri), false), 8, 8);
+    navEnt.tilemapLayer->SetCell(1, 0, 1, 0u, 8, 8);
+    navEnt.tilemapLayer->SetCell(2, 1, 1, 0u, 8, 8);
+
+    realscript::game::GameApi emptyApi = realscript::game::createIsolatedGameApi();
+    RegisterEngineScriptBindings(emptyApi);
+    bool subChecksOk = false;
+    emptyApi.function("Test", "SubNavChecks", [&]() -> bool {
+        const std::int64_t gId = EngineWorld::ScriptHookResolveExternalEntityId(300);
+        if (gId <= 0) return false;
+        if (!EngineWorld::ScriptHookTilemapIsWorldPosWalkable(gId, 1.2, 1.2)) return false;
+        if (EngineWorld::ScriptHookTilemapIsWorldPosWalkable(gId, 1.8, 1.8)) return false;
+        const std::int32_t okPts = EngineWorld::ScriptHookFindPathGrid2D(gId, 0, 1, 1, 0);
+        if (okPts < 3) return false;
+        const std::int32_t blockedPts = EngineWorld::ScriptHookFindPathGrid2D(gId, 0, 1, 2, 1);
+        if (blockedPts != 0) return false;
+        subChecksOk = true;
+        return true;
+    });
+
+    BytecodeBuilder b("Game");
+    const auto fnSub = b.AddExternRef("Test::__rs_native_SubNavChecks", PrimitiveType::Bool, {});
+    realscript::semantic::TypeSymbol testerType{};
+    testerType.moduleName = "Game";
+    testerType.name = "SubNavTester";
+    testerType.kind = realscript::semantic::TypeKind::Class;
+    testerType.id = realscript::semantic::stableTypeId("Game::SubNavTester");
+    b.mod.types.push_back(testerType);
+    {
+        FnEmitter em(b.nextSymId++, "SubNavTester.OnStart", PrimitiveType::Void, {PrimitiveType::Object}, {testerType.id});
+        (void)em.LoadParam(0u, PrimitiveType::Object, testerType.id);
+        (void)em.CallExtern(fnSub, PrimitiveType::Bool, {});
+        b.mod.functions.push_back(em.FinishVoid());
+    }
+    doc.FindEntity(300u)->scripts.push_back(ScriptComponentData{"Game::SubNavTester", true, {}});
+
+    realscript::runtime::RuntimeError linkErr{};
+    auto linked = realscript::runtime::ProgramImage::link({b.mod}, linkErr, true);
+    CHECK(linked.has_value());
+    if (linked.has_value()) {
+        auto progImg = std::make_shared<const realscript::runtime::ProgramImage>(std::move(*linked));
+        const auto prog = realscript::game::GameProgram::fromProgramImage(
+            progImg, emptyApi.bindings(), {}, emptyApi.heap(), emptyApi.nativeHandles());
+        EngineWorld world;
+        std::string initErr;
+        CHECK(world.InitializeFromProgram(prog, doc, realscript::game::SceneExecutionMode::Play, nullptr, &initErr));
+        CHECK(subChecksOk);
+    }
+}
+
+void TestAnimator2DComposedTankAndSocketParticles() {
+    using namespace aero_engine;
+    const auto tmpDir = std::filesystem::temp_directory_path() / "aero_anim2d_compose_test";
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir / "anims", ec);
+
+    {
+        std::ofstream f(tmpDir / "anims" / "TankChassis.anim2d", std::ios::binary | std::ios::trunc);
+        f << "@aero-anim2d version=1\n"
+          << "actor name=\"TankChassis\" default_state=\"Tank_Idle\" ppu=100 default_fps=10\n"
+          << "material name=\"body\" base=\"textures/tank_body.png\" packed_maps=true lit2d=true use_mask_tint=true blend=Alpha\n"
+          << "socket_default name=\"turret\" x=0.05 y=0.10 rot=0.0 order=4 visible=true inherit_flipx=true\n"
+          << "param name=\"Siege\" kind=Bool default=false\n"
+          << "clip name=\"Tank_Idle\" dir_mode=Way17FlipX loop=Loop fps=10 material=\"body\"\n"
+          << "  dir_row frame=0 slices=\"b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16\"\n"
+          << "clip name=\"Deploy\" dir_mode=Single loop=OneShot fps=10 material=\"body\"\n"
+          << "  dir_row frame=0 dur=0.08 slices=\"dp0\"\n"
+          << "clip name=\"Siege_Idle\" dir_mode=Single loop=Loop fps=8 material=\"body\"\n"
+          << "  dir_row frame=0 slices=\"sg0\"\n"
+          << "  socket name=\"turret\" x=0.00 y=0.28 order=6 visible=true\n"
+          << "layer name=\"Base\" entry=\"Tank_Idle\"\n"
+          << "  state name=\"Tank_Idle\" kind=Clip clip=\"Tank_Idle\"\n"
+          << "  state name=\"Deploying\" kind=Clip clip=\"Deploy\"\n"
+          << "  state name=\"Siege_Idle\" kind=Clip clip=\"Siege_Idle\"\n"
+          << "  transition from=\"Tank_Idle\" to=\"Deploying\" cond=\"Siege==true\"\n"
+          << "  transition from=\"Deploying\" to=\"Siege_Idle\" has_exit=true exit_time=1.0\n";
+    }
+    {
+        std::ofstream f(tmpDir / "anims" / "TankTurret.anim2d", std::ios::binary | std::ios::trunc);
+        f << "@aero-anim2d version=1\n"
+          << "actor name=\"TankTurret\" default_state=\"Idle\" ppu=100 default_fps=10\n"
+          << "material name=\"turret\" base=\"textures/tank_turret.png\" packed_maps=true lit2d=true use_mask_tint=true blend=Alpha\n"
+          << "socket_default name=\"muzzle\" x=0.45 y=0.0 rot=0.0 order=2 visible=true inherit_flipx=false\n"
+          << "param name=\"Fire\" kind=Trigger default=0\n"
+          << "clip name=\"Idle\" dir_mode=Way17FlipX loop=Loop fps=10 material=\"turret\"\n"
+          << "  dir_row frame=0 slices=\"tr0,tr1,tr2,tr3,tr4,tr5,tr6,tr7,tr8,tr9,tr10,tr11,tr12,tr13,tr14,tr15,tr16\"\n"
+          << "clip name=\"Attack\" dir_mode=Way17FlipX loop=OneShot fps=10 material=\"turret\"\n"
+          << "  dir_row frame=0 dur=0.10 slices=\"atk0,atk1,atk2,atk3,atk4,atk5,atk6,atk7,atk8,atk9,atk10,atk11,atk12,atk13,atk14,atk15,atk16\"\n"
+          << "  event time=0.02 name=\"MuzzleFlash\" int=1 float=0 str=\"cannon\"\n"
+          << "layer name=\"Base\" entry=\"Idle\"\n"
+          << "  state name=\"Idle\" kind=Clip clip=\"Idle\"\n"
+          << "  state name=\"Attack\" kind=Clip clip=\"Attack\"\n"
+          << "  transition from=\"Idle\" to=\"Attack\" cond=\"Fire\"\n"
+          << "  transition from=\"Attack\" to=\"Idle\" has_exit=true exit_time=1.0\n";
+    }
+
+    SceneDocument doc;
+    doc.SetSceneName("ComposeTest");
+    auto& chassis = doc.CreateEntity("Chassis", 0u, 100u);
+    chassis.localTransform.position = {3.0f, 2.0f, 0.0f};
+    chassis.sprite2D = SpriteRenderer2D{};
+    chassis.sprite2D->sortingOrder = 10;
+    chassis.sprite2D->maskTint = {0.1f, 0.45f, 1.0f, 1.0f};
+    chassis.animator2D = Animator2DData{};
+    chassis.animator2D->controllerPath = "anims/TankChassis.anim2d";
+    chassis.animator2D->directionIndex = 8;
+
+    auto& turret = doc.CreateEntity("Turret", 100u, 101u);
+    turret.sprite2D = SpriteRenderer2D{};
+    turret.animator2D = Animator2DData{};
+    turret.animator2D->controllerPath = "anims/TankTurret.anim2d";
+    turret.animator2D->directionIndex = 24;
+    turret.socket2D = Socket2DData{};
+    turret.socket2D->socketName = "turret";
+    turret.socket2D->sortingOrderOffset = 1;
+    turret.socket2D->syncFlip = false;
+    turret.socket2D->inheritMaskTint = true;
+
+    auto& muzzle = doc.CreateEntity("Muzzle", 101u, 102u);
+    muzzle.socket2D = Socket2DData{};
+    muzzle.socket2D->socketName = "muzzle";
+    muzzle.socket2D->triggerEvent = "MuzzleFlash";
+    muzzle.particleEmitter2D = ParticleEmitter2DData{};
+    muzzle.particleEmitter2D->emitting = false;
+    muzzle.particleEmitter2D->burstCount = 5;
+    muzzle.particleEmitter2D->lifetime = 0.4f;
+    muzzle.particleEmitter2D->texturePath = "textures/smoke.png";
+    muzzle.particleEmitter2D->sliceNamesCsv = "s0,s1,s2";
+
+    realscript::game::GameApi emptyApi = realscript::game::createIsolatedGameApi();
+    RegisterEngineScriptBindings(emptyApi);
+    BytecodeBuilder b("Game");
+    realscript::runtime::RuntimeError linkErr{};
+    auto linked = realscript::runtime::ProgramImage::link({b.mod}, linkErr, true);
+    CHECK(linked.has_value());
+    if (!linked.has_value()) return;
+    auto progImg = std::make_shared<const realscript::runtime::ProgramImage>(std::move(*linked));
+    const auto prog = realscript::game::GameProgram::fromProgramImage(
+        progImg, emptyApi.bindings(), {}, emptyApi.heap(), emptyApi.nativeHandles());
+
+    EngineWorld world;
+    world.SetAssetRootDir(tmpDir);
+    std::string initErr;
+    CHECK(world.InitializeFromProgram(prog, doc, realscript::game::SceneExecutionMode::Play, nullptr, &initErr));
+    world.StepPlayFrame(1.0 / 60.0);
+
+    const EntityRecord* rTurret = nullptr;
+    for (const auto& le : world.LiveEntities()) {
+        if (le.documentEntityId == 101u) {
+            rTurret = &le.resolved;
+            break;
+        }
+    }
+    CHECK(rTurret != nullptr);
+    if (rTurret) {
+        CHECK(std::fabs(rTurret->localTransform.position.x - 0.05f) < 5e-3f);
+        CHECK(std::fabs(rTurret->localTransform.position.y - 0.10f) < 5e-3f);
+        CHECK(rTurret->sprite2D.has_value() && rTurret->sprite2D->sortingOrder == 15);
+        CHECK(rTurret->sprite2D.has_value() && std::fabs(rTurret->sprite2D->maskTint.b - 1.0f) < 1e-4f);
+        CHECK(rTurret->sprite2D.has_value() && rTurret->sprite2D->flipX == true);
+        CHECK(rTurret->sprite2D.has_value() && rTurret->sprite2D->sliceName == "tr8");
+    }
+
+    // Drive Chassis into Siege mode and Fire Turret cannon
+    const auto hChassis = world.Anim2DInstances().at(100u);
+    const auto hTurret = world.Anim2DInstances().at(101u);
+    CHECK(world.Anim2DRuntime().SetBool(hChassis, "Siege", true));
+    CHECK(world.Anim2DRuntime().FireTrigger(hTurret, "Fire"));
+    for (int f = 0; f < 10; ++f) world.StepPlayFrame(1.0 / 60.0);
+
+    CHECK(world.Anim2DRuntime().GetCurrentStateName(hChassis) == "Siege_Idle");
+    const EntityRecord* rTurretAfter = nullptr;
+    for (const auto& le : world.LiveEntities()) {
+        if (le.documentEntityId == 101u) {
+            rTurretAfter = &le.resolved;
+            break;
+        }
+    }
+    CHECK(rTurretAfter != nullptr);
+    if (rTurretAfter) {
+        CHECK(std::fabs(rTurretAfter->localTransform.position.y - 0.28f) < 5e-3f);
+    }
+    CHECK(world.LiveParticleBursts2D().find(102u) != world.LiveParticleBursts2D().end());
+
+    std::filesystem::remove_all(tmpDir, ec);
+}
+
 } // namespace
 
 int main() {
+    TestPreviewSpriteVisibility();
     TestDeterministicPhysics2DAnd3D();
     TestRaycastsAndOverlaps();
     TestWavLoaderSpatial3DAndAudioBuses();
@@ -2242,6 +2799,10 @@ int main() {
     TestM4RenderingSkinningCharacter3DAndNavMesh();
     TestW13DSpringArmCapsulePhysicsMouseAndRealScriptSdk();
     TestUpdateTexture2DAndBatch2DSync();
+    TestUnifiedMotionSpriteSocketAndSceneSink();
+    TestTilemapRuntimeNav2DFlowFieldAndDynamicMask();
+    TestSubCellNavShapesPathfindingAndWorldPosWalkable();
+    TestAnimator2DComposedTankAndSocketParticles();
 
     if (gFailures != 0) {
         std::fprintf(stderr, "engine_runtime_physics_audio_tests FAILED (%d failures)\n", gFailures);

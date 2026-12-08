@@ -43,6 +43,23 @@ public:
     void Begin(const std::vector<PointLight2DInstance>* lights2D = nullptr) noexcept;
 
     void SubmitQuad(const SpriteQuad2DDesc& desc);
+    void SubmitTriangle2D(
+        const FloatMat4& worldMat,
+        const FloatVec2& p0,
+        const FloatVec2& p1,
+        const FloatVec2& p2,
+        const FloatColor& color,
+        int sortingOrder,
+        bool ySort = false,
+        std::uint64_t pickId = 0u);
+    void SubmitPolygon2D(
+        const FloatMat4& worldMat,
+        const FloatVec2* localPts,
+        std::size_t ptCount,
+        const FloatColor& color,
+        int sortingOrder,
+        bool ySort = false,
+        std::uint64_t pickId = 0u);
 
     // Flushes sorted batches into target; returns total draw calls issued
     std::uint32_t Flush(
@@ -66,6 +83,7 @@ private:
         std::uint64_t pickId = 0u;
         FloatColor modulatedColor{1.0f, 1.0f, 1.0f, 1.0f};
         bool alphaBlend = true;
+        bool isSingleTri = false;
         RhiVertex verts[4]{};
     };
 

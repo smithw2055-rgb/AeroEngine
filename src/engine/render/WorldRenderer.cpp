@@ -578,17 +578,50 @@ const MaterialAsset* WorldRenderer::GetOrLoadMaterial(const std::filesystem::pat
 const WorldRenderer::CachedTextureMeta& WorldRenderer::GetOrLoadTextureMeta(
     const std::filesystem::path& fullPath) {
     const std::string normKey = NormalizeCacheKey(fullPath);
+    std::error_code ec;
+    const std::filesystem::path importPath(fullPath.string() + ".import");
+    std::int64_t curMtimeNs = 0;
+    if (std::filesystem::exists(importPath, ec)) {
+        curMtimeNs = std::filesystem::last_write_time(importPath, ec).time_since_epoch().count();
+    }
     const auto it = textureMetaCache_.find(normKey);
-    if (it != textureMetaCache_.end()) {
+    if (it != textureMetaCache_.end() && it->second.importMtimeNs == curMtimeNs) {
         return it->second;
     }
     CachedTextureMeta meta{};
+    meta.importMtimeNs = curMtimeNs;
+    if (it != textureMetaCache_.end()) {
+        meta.width = it->second.width;
+        meta.height = it->second.height;
+    }
     if (TextureLoader::LoadImportMetadataForTexture(fullPath, meta.importMeta)) {
         if (meta.importMeta.texW > 0) meta.width = static_cast<std::uint32_t>(meta.importMeta.texW);
         if (meta.importMeta.texH > 0) meta.height = static_cast<std::uint32_t>(meta.importMeta.texH);
     }
-    auto [inserted, _] = textureMetaCache_.emplace(normKey, std::move(meta));
-    return inserted->second;
+    textureMetaCache_[normKey] = std::move(meta);
+    return textureMetaCache_[normKey];
+}
+
+const TileSetAsset* WorldRenderer::GetOrLoadTileSet(const std::filesystem::path& fullPath) {
+    if (fullPath.empty()) return nullptr;
+    const std::string key = NormalizeCacheKey(fullPath);
+    std::error_code ec;
+    std::int64_t mtimeNs = 0;
+    if (std::filesystem::exists(fullPath, ec)) {
+        mtimeNs = std::filesystem::last_write_time(fullPath, ec).time_since_epoch().count();
+    } else {
+        return nullptr;
+    }
+    const auto it = tileSetCache_.find(key);
+    if (it != tileSetCache_.end() && it->second.mtimeNs == mtimeNs) {
+        return it->second.valid ? &it->second.asset : nullptr;
+    }
+    CachedTileSetEntry entry{};
+    entry.mtimeNs = mtimeNs;
+    entry.valid = entry.asset.LoadFromFile(fullPath, nullptr);
+    tileSetCache_[key] = std::move(entry);
+    const auto& stored = tileSetCache_[key];
+    return stored.valid ? &stored.asset : nullptr;
 }
 
 RhiTextureHandle WorldRenderer::GetOrUploadTextureFromFile(
@@ -598,8 +631,9 @@ RhiTextureHandle WorldRenderer::GetOrUploadTextureFromFile(
     const std::string key = MakeTargetCachePrefix(target) + normKey;
     const auto it = textureHandleCache_.find(key);
     if (it != textureHandleCache_.end()) {
-        if (it->second == kInvalidRhiTexture || target.HasTexture(it->second)) {
-            return it->second;
+        if (it->second.handle == kInvalidRhiTexture || target.HasTexture(it->second.handle)) {
+            it->second.lastFrame = textureFrame_;
+            return it->second.handle;
         }
     }
     (void)GetOrLoadTextureMeta(fullPath);
@@ -611,9 +645,10 @@ RhiTextureHandle WorldRenderer::GetOrUploadTextureFromFile(
         meta.height = img.height;
         const bool linearFilter = !meta.importMeta.nearestFilter;
         const bool repeatWrap = !meta.importMeta.clampWrap;
-        h = target.UploadTexture2D(img.width, img.height, img.rgba.data(), linearFilter, repeatWrap);
+        h = target.UploadTexture2D(img.width, img.height, img.rgba.data(), linearFilter, repeatWrap,
+            /*keepCpuPixels=*/false);
     }
-    textureHandleCache_[key] = h;
+    textureHandleCache_[key] = {h, textureFrame_};
     return h;
 }
 
@@ -625,13 +660,45 @@ RhiTextureHandle WorldRenderer::GetOrUploadTextureImage(
     const std::string key = MakeTargetCachePrefix(target) + cacheKey;
     const auto it = textureHandleCache_.find(key);
     if (it != textureHandleCache_.end()) {
-        if (it->second == kInvalidRhiTexture || target.HasTexture(it->second)) {
-            return it->second;
+        if (it->second.handle == kInvalidRhiTexture || target.HasTexture(it->second.handle)) {
+            it->second.lastFrame = textureFrame_;
+            return it->second.handle;
         }
     }
-    const RhiTextureHandle h = target.UploadTexture2D(img.width, img.height, img.rgba.data(), true, true);
-    textureHandleCache_[key] = h;
+    const RhiTextureHandle h = target.UploadTexture2D(img.width, img.height, img.rgba.data(), true, true,
+        /*keepCpuPixels=*/false);
+    textureHandleCache_[key] = {h, textureFrame_};
     return h;
+}
+
+void WorldRenderer::TrimTextureCache(LightRhiTarget& target, std::size_t budgetBytes) {
+    const std::string prefix = MakeTargetCachePrefix(target);
+    const std::string_view targetPrefix(prefix.data(), prefix.find('#') + 1u);
+    std::vector<decltype(textureHandleCache_)::iterator> candidates;
+    std::size_t bytes = 0u;
+    for (auto it = textureHandleCache_.begin(); it != textureHandleCache_.end();) {
+        if (it->first.compare(0u, targetPrefix.size(), targetPrefix) != 0) {
+            ++it;
+            continue;
+        }
+        if (it->first.compare(0u, prefix.size(), prefix) != 0) {
+            // Handles from an earlier RHI generation have already been destroyed by the target.
+            it = textureHandleCache_.erase(it);
+            continue;
+        }
+        bytes += target.TextureStorageBytes(it->second.handle);
+        if (it->second.lastFrame != textureFrame_) candidates.push_back(it);
+        ++it;
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const auto a, const auto b) {
+        return a->second.lastFrame < b->second.lastFrame;
+    });
+    for (const auto entry : candidates) {
+        if (bytes <= budgetBytes) break;
+        bytes -= target.TextureStorageBytes(entry->second.handle);
+        target.DestroyTexture(entry->second.handle);
+        textureHandleCache_.erase(entry);
+    }
 }
 
 std::string WorldRenderer::GetOrCompileMaterialShader(
@@ -678,6 +745,23 @@ std::shared_ptr<const aero::motion::MotionDocumentOwner> WorldRenderer::GetOrLoa
     return owner;
 }
 
+std::shared_ptr<const anim2d::Anim2DControllerAsset> WorldRenderer::GetOrLoadAnim2DAsset(
+    const std::filesystem::path& fullPath) {
+    if (fullPath.empty()) return nullptr;
+    const std::string key = NormalizeCacheKey(fullPath);
+    const auto it = anim2dAssetCache_.find(key);
+    if (it != anim2dAssetCache_.end()) {
+        return it->second;
+    }
+    auto asset = std::make_shared<anim2d::Anim2DControllerAsset>();
+    if (!anim2d::Anim2DControllerAsset::LoadFromFile(fullPath, *asset, nullptr)) {
+        anim2dAssetCache_[key] = nullptr;
+        return nullptr;
+    }
+    anim2dAssetCache_[key] = asset;
+    return asset;
+}
+
 void WorldRenderer::InvalidateMaterialCache(const std::string& assetPath) {
     ++materialCacheRevision_;
     ClearNormalizedAssetKeyCache();
@@ -686,6 +770,12 @@ void WorldRenderer::InvalidateMaterialCache(const std::string& assetPath) {
         materialCache_.clear();
         shaderKeyCache_.clear();
         motionDocCache_.clear();
+        anim2dAssetCache_.clear();
+        for (const auto& [_, pe] : previewAnim2DInstances_) {
+            previewAnim2DRuntime_.DestroyInstanceDeferred(pe.handle);
+        }
+        previewAnim2DRuntime_.FlushDeferredDestroys();
+        previewAnim2DInstances_.clear();
         textureMetaCache_.clear();
         textureHandleCache_.clear();
         return;
@@ -1108,6 +1198,7 @@ void WorldRenderer::RenderFlattenedScene(
     const WorldRenderOptions& options) {
     if (target.Width() == 0 || target.Height() == 0) return;
 
+    ++textureFrame_;
     target.SetShadingMode(options.shadingMode);
     target.SetElapsedTime(options.elapsedTimeSec);
 
@@ -1146,6 +1237,19 @@ void WorldRenderer::RenderFlattenedScene(
             pid = entities[pIt->second].resolved.parentId;
         }
         return m;
+    };
+
+    auto resolveAncestorGrid = [&](std::size_t idx) -> const TilemapGrid* {
+        std::uint64_t pid = entities[idx].resolved.parentId;
+        int guard = 0;
+        while (pid != 0 && guard++ < 128) {
+            const auto pIt = idMap.find(pid);
+            if (pIt == idMap.end()) break;
+            const auto& pe = entities[pIt->second].resolved;
+            if (pe.tilemapGrid.has_value()) return &(*pe.tilemapGrid);
+            pid = pe.parentId;
+        }
+        return nullptr;
     };
 
     // Extract active WorldEnvironment, DirectionalLight3D, PointLight3D (up to 8), SpotLight3D (up to 4)
@@ -1395,15 +1499,59 @@ void WorldRenderer::RenderFlattenedScene(
         target.BeginFrame(0.08f, 0.12f, 0.21f, 0.15f, 0.20f, 0.28f);
     }
 
-    // World Grid
+    bool hasTilemap2D = false;
+    if (options.drawWorldGrid && camera.projection == CameraProjectionKind::Orthographic2D) {
+        for (std::size_t i = 0; i < entities.size(); ++i) {
+            if (entities[i].resolved.tilemapGrid.has_value() ||
+                entities[i].resolved.tilemap2D.has_value() ||
+                entities[i].resolved.tilemapLayer.has_value()) {
+                hasTilemap2D = true;
+                break;
+            }
+        }
+    }
+
+    // World Grid (suppressed on 2D Tilemap scenes; active brush draws local Godot-style grid)
     if (options.drawWorldGrid) {
         if (camera.projection == CameraProjectionKind::Orthographic2D) {
-            for (int g = -12; g <= 12; ++g) {
-                const float gf = static_cast<float>(g);
-                const float alpha = (g == 0) ? 0.55f : 0.16f;
-                target.DrawLine3D(-12.0f, gf, -0.05f, 12.0f, gf, -0.05f, viewProj, 0.35f, 0.45f, 0.62f, alpha);
-                target.DrawLine3D(gf, -12.0f, -0.05f, gf, 12.0f, -0.05f, viewProj, 0.35f, 0.45f, 0.62f, alpha);
+          if (!hasTilemap2D) {
+            const float halfH = std::max(0.25f, camera.orthoHalfHeight);
+            const float halfW = halfH * std::max(0.2f, aspect);
+            float gridStep = 1.0f;
+            if (halfH > 48.0f) gridStep = 8.0f;
+            else if (halfH > 24.0f) gridStep = 4.0f;
+            else if (halfH > 12.0f) gridStep = 2.0f;
+
+            const float minX = camera.position.x - halfW;
+            const float maxX = camera.position.x + halfW;
+            const float minY = camera.position.y - halfH;
+            const float maxY = camera.position.y + halfH;
+            const int gxMin = static_cast<int>(std::floor(minX / gridStep)) - 1;
+            const int gxMax = static_cast<int>(std::ceil(maxX / gridStep)) + 1;
+            const int gyMin = static_cast<int>(std::floor(minY / gridStep)) - 1;
+            const int gyMax = static_cast<int>(std::ceil(maxY / gridStep)) + 1;
+
+            for (int gx = gxMin; gx <= gxMax; ++gx) {
+                const float x = static_cast<float>(gx) * gridStep;
+                const bool isAxis = (gx == 0);
+                const bool isMajor = (!isAxis && (gx % 4 == 0));
+                const float r = isAxis ? 0.28f : (isMajor ? 0.40f : 0.32f);
+                const float g = isAxis ? 0.78f : (isMajor ? 0.50f : 0.42f);
+                const float b = isAxis ? 0.48f : (isMajor ? 0.68f : 0.58f);
+                const float a = isAxis ? 0.62f : (isMajor ? 0.28f : 0.14f);
+                target.DrawLine3D(x, minY, -0.05f, x, maxY, -0.05f, viewProj, r, g, b, a);
             }
+            for (int gy = gyMin; gy <= gyMax; ++gy) {
+                const float y = static_cast<float>(gy) * gridStep;
+                const bool isAxis = (gy == 0);
+                const bool isMajor = (!isAxis && (gy % 4 == 0));
+                const float r = isAxis ? 0.88f : (isMajor ? 0.40f : 0.32f);
+                const float g = isAxis ? 0.34f : (isMajor ? 0.50f : 0.42f);
+                const float b = isAxis ? 0.40f : (isMajor ? 0.68f : 0.58f);
+                const float a = isAxis ? 0.62f : (isMajor ? 0.28f : 0.14f);
+                target.DrawLine3D(minX, y, -0.05f, maxX, y, -0.05f, viewProj, r, g, b, a);
+            }
+          }
         } else {
             constexpr int kGridHalfExtent = 18;
             const float maxExtent = static_cast<float>(kGridHalfExtent);
@@ -1537,11 +1685,143 @@ void WorldRenderer::RenderFlattenedScene(
     const bool use2DLighting = !lights2D.empty();
     spriteBatch2D_.Begin(use2DLighting ? &lights2D : nullptr);
 
+    // Edit-mode Animator2D preview evaluation cache (so Animator2D + SocketMount children preview live before Play)
+    std::unordered_map<std::uint64_t, anim2d::Anim2DEvaluatedPose> editAnim2DPoses;
+    if (!options.liveAnim2DRuntime) {
+        bool anyAnim2D = false;
+        for (std::size_t i = 0u; i < entities.size(); ++i) {
+            if (!isActiveHierarchy(i)) continue;
+            const EntityRecord& e = entities[i].resolved;
+            if (!e.animator2D.has_value() || e.animator2D->controllerPath.empty()) continue;
+            const std::uint64_t pickId = entities[i].documentEntityId != 0 ? entities[i].documentEntityId : e.id;
+            const auto asset = GetOrLoadAnim2DAsset(ResolveAssetPath(options.assetRootDir, e.animator2D->controllerPath));
+            if (!asset) continue;
+            auto& pe = previewAnim2DInstances_[pickId];
+            if (pe.controllerPath != e.animator2D->controllerPath ||
+                pe.initialState != e.animator2D->initialState ||
+                !previewAnim2DRuntime_.IsAlive(pe.handle)) {
+                if (pe.handle.IsValid()) {
+                    previewAnim2DRuntime_.DestroyInstanceDeferred(pe.handle);
+                    previewAnim2DRuntime_.FlushDeferredDestroys();
+                }
+                pe.controllerPath = e.animator2D->controllerPath;
+                pe.initialState = e.animator2D->initialState;
+                pe.directionIndex = e.animator2D->directionIndex;
+                pe.lastElapsedSec = options.elapsedTimeSec;
+                pe.handle = previewAnim2DRuntime_.CreateInstance(asset, pe.initialState);
+                if (pe.handle.IsValid()) {
+                    (void)previewAnim2DRuntime_.SetDirectionIndex(pe.handle, pe.directionIndex);
+                }
+            }
+            if (previewAnim2DRuntime_.IsAlive(pe.handle)) {
+                if (pe.directionIndex != e.animator2D->directionIndex) {
+                    pe.directionIndex = e.animator2D->directionIndex;
+                    (void)previewAnim2DRuntime_.SetDirectionIndex(pe.handle, pe.directionIndex);
+                }
+                (void)previewAnim2DRuntime_.SetSpeed(pe.handle, e.animator2D->speed);
+                (void)previewAnim2DRuntime_.SetPaused(pe.handle, !e.animator2D->autoPlay);
+                anyAnim2D = true;
+            }
+        }
+        if (anyAnim2D) {
+            float stepDt = 0.0f;
+            for (auto& [pid, pe] : previewAnim2DInstances_) {
+                (void)pid;
+                if (options.elapsedTimeSec > pe.lastElapsedSec) {
+                    stepDt = std::max(stepDt, std::min(0.1f, options.elapsedTimeSec - pe.lastElapsedSec));
+                }
+                pe.lastElapsedSec = options.elapsedTimeSec;
+            }
+            if (stepDt > 1e-5f) {
+                (void)previewAnim2DRuntime_.StepDeterministic(stepDt);
+            }
+            for (std::size_t i = 0u; i < entities.size(); ++i) {
+                if (!isActiveHierarchy(i)) continue;
+                const EntityRecord& e = entities[i].resolved;
+                if (!e.animator2D.has_value()) continue;
+                const std::uint64_t pickId = entities[i].documentEntityId != 0 ? entities[i].documentEntityId : e.id;
+                const auto pIt = previewAnim2DInstances_.find(pickId);
+                if (pIt != previewAnim2DInstances_.end() && previewAnim2DRuntime_.IsAlive(pIt->second.handle)) {
+                    if (const auto* pose = previewAnim2DRuntime_.GetEvaluatedPose(pIt->second.handle)) {
+                        editAnim2DPoses[e.id] = *pose;
+                        if (pickId != e.id) editAnim2DPoses[pickId] = *pose;
+                    }
+                }
+            }
+        }
+    }
+
+    const auto isSpriteVisible = [&](const SpriteRenderer2D& sprite, const FloatMat4& world) {
+        if (!options.cullOffscreenSprites || camera.projection != CameraProjectionKind::Orthographic2D) return true;
+        const float width = std::max(0.001f, sprite.size.x);
+        const float height = std::max(0.001f, sprite.size.y);
+        const FloatMat4 clipTransform = viewProj.Multiply(world);
+        const Float4 center = clipTransform.TransformVec4(
+            (0.5f - sprite.pivot.x) * width, (0.5f - sprite.pivot.y) * height, 0.0f, 1.0f);
+        const float halfX = 0.5f * (std::abs(clipTransform.m[0]) * width + std::abs(clipTransform.m[1]) * height);
+        const float halfY = 0.5f * (std::abs(clipTransform.m[4]) * width + std::abs(clipTransform.m[5]) * height);
+        // Keep a pixel of padding for the rasterizer at the viewport boundary.
+        return std::abs(center.x) <= center.w + halfX + 2.0f / target.Width() &&
+               std::abs(center.y) <= center.w + halfY + 2.0f / target.Height();
+    };
+
     for (std::size_t i = 0; i < entities.size(); ++i) {
         const EntityRecord& e = entities[i].resolved;
         if (!isActiveHierarchy(i)) continue;
-        const FloatMat4 entityWorld = worldMatrixOf(i);
+        FloatMat4 entityWorld = worldMatrixOf(i);
         const std::uint64_t pickId = entities[i].documentEntityId != 0 ? entities[i].documentEntityId : e.id;
+
+        // Apply Edit-mode parent Animator2D socket offsets to SocketMount children
+        bool socketHidden = false;
+        bool socketHasOrder = false;
+        int socketSortingOrder = 0;
+        bool socketHasFlipX = false;
+        bool socketFlipX = false;
+        FloatColor inheritedMaskTint{0.0f, 0.0f, 0.0f, 0.0f};
+        bool hasInheritedMaskTint = false;
+        if (!options.liveAnim2DRuntime && e.socket2D.has_value() && e.parentId != 0u) {
+            auto pIt = editAnim2DPoses.find(e.parentId);
+            if (pIt != editAnim2DPoses.end()) {
+                for (const auto& sk : pIt->second.sockets) {
+                    if (sk.name == e.socket2D->socketName) {
+                        if (e.socket2D->inheritVisibility && !sk.visible) {
+                            socketHidden = true;
+                        }
+                        const float rotRad = e.socket2D->syncRotation ? (sk.rotationDeg * kDegToRad) : 0.0f;
+                        const float h = 0.5f * rotRad;
+                        FloatMat4 parentMat = FloatMat4::Identity();
+                        for (std::size_t pi = 0u; pi < entities.size(); ++pi) {
+                            if (entities[pi].resolved.id == e.parentId) {
+                                parentMat = worldMatrixOf(pi);
+                                if (e.socket2D->inheritMaskTint && entities[pi].resolved.sprite2D.has_value()) {
+                                    inheritedMaskTint = entities[pi].resolved.sprite2D->maskTint;
+                                    hasInheritedMaskTint = true;
+                                }
+                                if (entities[pi].resolved.sprite2D.has_value()) {
+                                    socketHasOrder = true;
+                                    socketSortingOrder = entities[pi].resolved.sprite2D->sortingOrder +
+                                                         e.socket2D->sortingOrderOffset +
+                                                         sk.sortingOrderOffset;
+                                }
+                                break;
+                            }
+                        }
+                        entityWorld = parentMat.Multiply(FloatMat4::Trs(
+                            sk.localX, sk.localY, e.localTransform.position.z,
+                            0.0f, 0.0f, std::sin(h), std::cos(h),
+                            e.localTransform.scale.x * sk.scaleX,
+                            e.localTransform.scale.y * sk.scaleY,
+                            e.localTransform.scale.z));
+                        if (e.socket2D->syncFlip) {
+                            socketHasFlipX = true;
+                            socketFlipX = sk.flipX;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        if (socketHidden) continue;
 
         if (e.tilemap2D.has_value()) {
             const auto& tm = *e.tilemap2D;
@@ -1677,8 +1957,406 @@ void WorldRenderer::RenderFlattenedScene(
             }
         }
 
-        if (e.sprite2D.has_value()) {
-            const auto& sp = *e.sprite2D;
+        if (e.tilemapLayer.has_value()) {
+            const auto& tl = *e.tilemapLayer;
+            const TilemapGrid* parentGrid = resolveAncestorGrid(i);
+            const int effWidth = tl.width > 0 ? tl.width : (parentGrid ? parentGrid->width : 8);
+            const int effHeight = tl.height > 0 ? tl.height : (parentGrid ? parentGrid->height : 4);
+            const float effTileSize = tl.tileSize > 0.0f ? tl.tileSize : (parentGrid ? parentGrid->tileSize : 1.0f);
+            const float effCellW = parentGrid ? parentGrid->EffectiveCellW() : effTileSize;
+            const float effCellH = parentGrid ? parentGrid->EffectiveCellH() : effTileSize;
+            const bool effYSort = tl.ySortEnabled || (parentGrid && parentGrid->ySortEnabled);
+
+            const std::string& effTileSetAssetPath = !tl.tileSetPath.empty()
+                ? tl.tileSetPath
+                : (parentGrid && !parentGrid->tileSetPath.empty() ? parentGrid->tileSetPath : std::string{});
+            const std::string& effTilesetPath = !tl.tilesetPath.empty()
+                ? tl.tilesetPath
+                : (parentGrid ? parentGrid->tilesetPath : std::string{});
+            const TileSetAsset* tileSetAsset = nullptr;
+            if (!effTileSetAssetPath.empty()) {
+                tileSetAsset = GetOrLoadTileSet(ResolveAssetPath(options.assetRootDir, effTileSetAssetPath));
+            } else if (effTilesetPath.size() > 9u &&
+                       effTilesetPath.compare(effTilesetPath.size() - 9u, 9u, ".atileset") == 0) {
+                tileSetAsset = GetOrLoadTileSet(ResolveAssetPath(options.assetRootDir, effTilesetPath));
+            }
+
+            const int cols = std::max(1, tl.tilesetCols > 0 ? tl.tilesetCols : (parentGrid ? parentGrid->tilesetCols : 4));
+            const int rows = std::max(1, tl.tilesetRows > 0 ? tl.tilesetRows : (parentGrid ? parentGrid->tilesetRows : 4));
+
+            RhiTextureHandle tilesetTex = kInvalidRhiTexture;
+            const CachedTextureMeta* tilesetMeta = nullptr;
+            if (!tileSetAsset && !effTilesetPath.empty() && tl.layerKind < 3) {
+                const std::filesystem::path fullTileset = ResolveAssetPath(options.assetRootDir, effTilesetPath);
+                tilesetTex = GetOrUploadTextureFromFile(target, fullTileset);
+                tilesetMeta = &GetOrLoadTextureMeta(fullTileset);
+            }
+            const bool hasArt = (tileSetAsset != nullptr && !tileSetAsset->sources.empty()) || (tilesetTex != kInvalidRhiTexture);
+            FloatColor effectiveTint = hasArt
+                ? tl.tileColor
+                : ((tl.layerKind == 3) ? FloatColor{0.20f, 0.85f, 0.45f, 0.45f}
+                   : (tl.layerKind == 4) ? FloatColor{0.12f, 0.14f, 0.24f, 0.65f}
+                   : (tl.layerKind == 5) ? FloatColor{0.25f, 0.72f, 0.96f, 0.45f}
+                   : tl.tileColor);
+            if (options.dimInactiveTilemapLayers && options.selectedEntityId != 0u && options.selectedEntityId != pickId) {
+                effectiveTint.a *= 0.35f;
+            }
+            const float quadW = hasArt ? effCellW : (effCellW * 0.96f);
+            const float quadH = hasArt ? effCellH : (effCellH * 0.96f);
+
+            int minTx = 0, maxTx = effWidth - 1, minTy = 0, maxTy = effHeight - 1;
+            if (!tl.chunks.empty()) {
+                int bMinX = 0, bMinY = 0, bMaxX = effWidth - 1, bMaxY = effHeight - 1;
+                if (tl.ComputeChunkBounds(effWidth, effHeight, bMinX, bMinY, bMaxX, bMaxY)) {
+                    minTx = bMinX;
+                    minTy = bMinY;
+                    maxTx = bMaxX;
+                    maxTy = bMaxY;
+                }
+            }
+            if (camera.projection == CameraProjectionKind::Orthographic2D && effCellW > 1e-4f && effCellH > 1e-4f &&
+                (!parentGrid || parentGrid->gridShape == 0)) {
+                const float halfH = std::max(0.2f, camera.orthoHalfHeight);
+                const float halfW = halfH * std::max(0.2f, aspect);
+                const float scaleX = std::max(1e-4f, std::sqrt(
+                    entityWorld.m[0] * entityWorld.m[0] + entityWorld.m[4] * entityWorld.m[4]));
+                const float scaleY = std::max(1e-4f, std::sqrt(
+                    entityWorld.m[1] * entityWorld.m[1] + entityWorld.m[5] * entityWorld.m[5]));
+                const float originX = entityWorld.m[3];
+                const float originY = entityWorld.m[7];
+                const float invStepX = 1.0f / (effCellW * scaleX);
+                const float invStepY = 1.0f / (effCellH * scaleY);
+                const int cMinX = static_cast<int>(std::floor((camera.position.x - halfW - originX) * invStepX)) - 2;
+                const int cMaxX = static_cast<int>(std::ceil((camera.position.x + halfW - originX) * invStepX)) + 2;
+                const int cMinY = static_cast<int>(std::floor((camera.position.y - halfH - originY) * invStepY)) - 2;
+                const int cMaxY = static_cast<int>(std::ceil((camera.position.y + halfH - originY) * invStepY)) + 2;
+                minTx = std::max(minTx, cMinX);
+                maxTx = std::min(maxTx, cMaxX);
+                minTy = std::max(minTy, cMinY);
+                maxTy = std::min(maxTy, cMaxY);
+            }
+
+            std::unordered_map<int, std::pair<RhiTextureHandle, const CachedTextureMeta*>> sourceTexCache;
+            auto getSourceTex = [&](int srcId) -> std::pair<RhiTextureHandle, const CachedTextureMeta*> {
+                const auto sit = sourceTexCache.find(srcId);
+                if (sit != sourceTexCache.end()) return sit->second;
+                std::pair<RhiTextureHandle, const CachedTextureMeta*> res{kInvalidRhiTexture, nullptr};
+                if (tileSetAsset) {
+                    if (const auto* src = tileSetAsset->FindSource(srcId); src && !src->path.empty()) {
+                        const std::filesystem::path full = ResolveAssetPath(options.assetRootDir, src->path);
+                        res.first = GetOrUploadTextureFromFile(target, full);
+                        res.second = &GetOrLoadTextureMeta(full);
+                    }
+                }
+                sourceTexCache[srcId] = res;
+                return res;
+            };
+
+            for (int ty = minTy; ty <= maxTy; ++ty) {
+                for (int tx = minTx; tx <= maxTx; ++tx) {
+                    const int rawTileId = tl.GetCell(tx, ty, effWidth, effHeight);
+                    if (rawTileId <= 0) continue;
+                    const std::uint32_t cFlags = tl.GetCellFlags(tx, ty);
+                    const int tileId = tileSetAsset
+                        ? tileSetAsset->ResolveAnimatedTileId(rawTileId, static_cast<double>(options.elapsedTimeSec))
+                        : rawTileId;
+
+                    float lx = 0.0f, ly = 0.0f;
+                    if (parentGrid) {
+                        parentGrid->CellToLocalXY(tx, ty, lx, ly);
+                    } else {
+                        lx = (static_cast<float>(tx) + 0.5f) * effCellW;
+                        ly = (static_cast<float>(ty) + 0.5f) * effCellH;
+                    }
+                    const TileSetTileDef* tDef = (tileSetAsset && tl.layerKind < 3) ? tileSetAsset->FindTile(tileId) : nullptr;
+                    const int cellElev = (TileCellFlagBits::Elevation(cFlags) != 0)
+                        ? TileCellFlagBits::Elevation(cFlags)
+                        : (tDef ? tDef->elevation : 0);
+                    const float yLift = static_cast<float>(cellElev) * tl.elevationStepY + (tDef ? tDef->yOffset : 0.0f);
+                    const float rotDeg = -90.0f * static_cast<float>(TileCellFlagBits::Rot90(cFlags));
+
+                    const FloatMat4 cellMat = entityWorld.Multiply(FloatMat4::Trs(
+                        lx,
+                        ly + yLift,
+                        0.0f,
+                        0.0f, 0.0f, rotDeg, 1.0f,
+                        1.0f, 1.0f, 1.0f));
+
+                    SpriteQuad2DDesc q{};
+                    q.worldTransform = cellMat;
+                    q.size = {quadW, quadH};
+                    q.pivot = {0.5f, 0.5f};
+                    q.color = effectiveTint;
+                    q.sortingOrder = tl.sortingOrder;
+                    q.ySort = effYSort;
+                    q.flipX = TileCellFlagBits::FlipH(cFlags);
+                    q.flipY = TileCellFlagBits::FlipV(cFlags);
+                    q.lit2D = use2DLighting;
+                    q.pickId = pickId;
+
+                    if (tileSetAsset && tl.layerKind < 3) {
+                        const int srcOverride = TileCellFlagBits::SourceId(cFlags) > 0
+                            ? TileCellFlagBits::SourceId(cFlags) : -1;
+                        const int targetSrcId = (srcOverride >= 0) ? srcOverride : (tDef ? tDef->sourceId : 0);
+                        const auto [srcTex, srcMeta] = getSourceTex(targetSrcId);
+                        q.texture = srcTex;
+                        const int tw = srcMeta ? static_cast<int>(srcMeta->width) : 0;
+                        const int th = srcMeta ? static_cast<int>(srcMeta->height) : 0;
+                        int outSrc = 0;
+                        float uv[4]{0.0f, 0.0f, 1.0f, 1.0f};
+                        if (tileSetAsset->ResolveTileUv(tileId, srcOverride, tw, th, outSrc, uv)) {
+                            q.uvRect = {uv[0], uv[1], uv[2], uv[3]};
+                        }
+                        spriteBatch2D_.SubmitQuad(q);
+                    } else if (tilesetTex != kInvalidRhiTexture) {
+                        q.texture = tilesetTex;
+                        const int zeroIdx = std::max(0, tileId - 1);
+                        bool resolvedFromImport = false;
+                        if (tilesetMeta && tilesetMeta->importMeta.valid &&
+                            static_cast<int>(tilesetMeta->importMeta.slices.size()) == cols * rows &&
+                            zeroIdx < static_cast<int>(tilesetMeta->importMeta.slices.size())) {
+                            const auto& sl = tilesetMeta->importMeta.slices[static_cast<std::size_t>(zeroIdx)];
+                            const std::uint32_t tw = tilesetMeta->width > 0u
+                                ? tilesetMeta->width
+                                : static_cast<std::uint32_t>(std::max(0, tilesetMeta->importMeta.texW));
+                            const std::uint32_t th = tilesetMeta->height > 0u
+                                ? tilesetMeta->height
+                                : static_cast<std::uint32_t>(std::max(0, tilesetMeta->importMeta.texH));
+                            if (sl.hasPixelRect && tw > 0u && th > 0u) {
+                                q.uvRect = {
+                                    static_cast<float>(sl.pxX) / static_cast<float>(tw),
+                                    static_cast<float>(sl.pxY) / static_cast<float>(th),
+                                    static_cast<float>(sl.pxX + sl.pxW) / static_cast<float>(tw),
+                                    static_cast<float>(sl.pxY + sl.pxH) / static_cast<float>(th)};
+                                resolvedFromImport = true;
+                            } else if (sl.hasExplicitUv) {
+                                q.uvRect = {sl.u0, sl.v0, sl.u1, sl.v1};
+                                resolvedFromImport = true;
+                            }
+                        }
+                        if (!resolvedFromImport) {
+                            const int col = zeroIdx % cols;
+                            const int row = (zeroIdx / cols) % rows;
+                            const float du = (tilesetMeta && tilesetMeta->width > 0u)
+                                ? (0.5f / static_cast<float>(tilesetMeta->width)) : 0.0f;
+                            const float dv = (tilesetMeta && tilesetMeta->height > 0u)
+                                ? (0.5f / static_cast<float>(tilesetMeta->height)) : 0.0f;
+                            q.uvRect = {
+                                static_cast<float>(col) / static_cast<float>(cols) + du,
+                                static_cast<float>(row) / static_cast<float>(rows) + dv,
+                                static_cast<float>(col + 1) / static_cast<float>(cols) - du,
+                                static_cast<float>(row + 1) / static_cast<float>(rows) - dv};
+                        }
+                        spriteBatch2D_.SubmitQuad(q);
+                    } else if (tl.layerKind == 3) {
+                        FloatColor navCol = effectiveTint;
+                        if (rawTileId == 2) {
+                            navCol = FloatColor{0.94f, 0.25f, 0.30f, std::max(0.45f, effectiveTint.a)};
+                        }
+                        const TileNavShape nShape = TileCellFlagBits::NavShape(cFlags);
+                        const bool hasPoly = (nShape != TileNavShape::Full ||
+                                              TileCellFlagBits::NavInvert(cFlags) ||
+                                              tl.cellPolygons.find(TilemapLayerComponent::PackChunkKey(tx, ty)) != tl.cellPolygons.end());
+                        std::vector<FloatVec2> normPoly;
+                        bool navInvert = false;
+                        if (hasPoly && tl.GetCellNavPolygon(tx, ty, effWidth, effHeight, normPoly, navInvert) && normPoly.size() >= 3u) {
+                            const FloatMat4 unrotMat = entityWorld.Multiply(FloatMat4::Trs(
+                                lx, ly + yLift, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
+                            std::vector<FloatVec2> localPts;
+                            localPts.reserve(normPoly.size());
+                            for (const auto& np : normPoly) {
+                                localPts.push_back(FloatVec2{(np.x - 0.5f) * quadW, (np.y - 0.5f) * quadH});
+                            }
+                            if (!navInvert) {
+                                spriteBatch2D_.SubmitPolygon2D(
+                                    unrotMat, localPts.data(), localPts.size(),
+                                    navCol, tl.sortingOrder, effYSort, pickId);
+                            } else {
+                                // Exact Y-slab complement decomposition on [0,1]^2 \ normPoly
+                                std::vector<float> ys;
+                                ys.reserve(normPoly.size() + 2u);
+                                ys.push_back(0.0f);
+                                ys.push_back(1.0f);
+                                for (const auto& np : normPoly) ys.push_back(std::clamp(np.y, 0.0f, 1.0f));
+                                std::sort(ys.begin(), ys.end());
+                                ys.erase(std::unique(ys.begin(), ys.end(), [](float a, float b) { return std::fabs(a - b) < 1e-4f; }), ys.end());
+                                auto xCrossingsAt = [&](float yq, std::vector<float>& xsOut) {
+                                    xsOut.clear();
+                                    const std::size_t n = normPoly.size();
+                                    for (std::size_t ei = 0u; ei < n; ++ei) {
+                                        const FloatVec2& a = normPoly[ei];
+                                        const FloatVec2& b = normPoly[(ei + 1u) % n];
+                                        if ((a.y <= yq && b.y > yq) || (b.y <= yq && a.y > yq)) {
+                                            const float t = (yq - a.y) / (b.y - a.y);
+                                            xsOut.push_back(std::clamp(a.x + t * (b.x - a.x), 0.0f, 1.0f));
+                                        }
+                                    }
+                                    std::sort(xsOut.begin(), xsOut.end());
+                                };
+                                std::vector<float> xLo, xHi;
+                                for (std::size_t si = 0u; si + 1u < ys.size(); ++si) {
+                                    const float y0 = ys[si];
+                                    const float y1 = ys[si + 1u];
+                                    if (y1 - y0 < 1e-4f) continue;
+                                    const float yMid = 0.5f * (y0 + y1);
+                                    xCrossingsAt(yMid, xLo);
+                                    // Evaluate exact intercepts at y0+eps and y1-eps along the active edges
+                                    std::vector<float> xsA, xsB;
+                                    xCrossingsAt(y0 + (y1 - y0) * 0.01f, xsA);
+                                    xCrossingsAt(y1 - (y1 - y0) * 0.01f, xsB);
+                                    if (xsA.size() != xsB.size()) {
+                                        xsA = xLo;
+                                        xsB = xLo;
+                                    }
+                                    // Complement intervals: [0, x0], [x1, x2], ..., [x_{last}, 1]
+                                    std::vector<std::pair<float, float>> intA, intB;
+                                    float curA = 0.0f;
+                                    for (std::size_t k = 0u; k + 1u < xsA.size(); k += 2u) {
+                                        if (xsA[k] > curA) intA.emplace_back(curA, xsA[k]);
+                                        curA = xsA[k + 1u];
+                                    }
+                                    if (curA < 1.0f) intA.emplace_back(curA, 1.0f);
+                                    float curB = 0.0f;
+                                    for (std::size_t k = 0u; k + 1u < xsB.size(); k += 2u) {
+                                        if (xsB[k] > curB) intB.emplace_back(curB, xsB[k]);
+                                        curB = xsB[k + 1u];
+                                    }
+                                    if (curB < 1.0f) intB.emplace_back(curB, 1.0f);
+                                    const std::size_t m = std::min(intA.size(), intB.size());
+                                    if (m == 0u && xsA.empty()) {
+                                        const FloatVec2 trap[4] = {
+                                            {(-0.5f) * quadW, (y0 - 0.5f) * quadH},
+                                            {(0.5f) * quadW, (y0 - 0.5f) * quadH},
+                                            {(0.5f) * quadW, (y1 - 0.5f) * quadH},
+                                            {(-0.5f) * quadW, (y1 - 0.5f) * quadH}};
+                                        spriteBatch2D_.SubmitPolygon2D(unrotMat, trap, 4u, navCol, tl.sortingOrder, effYSort, pickId);
+                                    } else {
+                                        for (std::size_t k = 0u; k < m; ++k) {
+                                            const FloatVec2 trap[4] = {
+                                                {(intA[k].first - 0.5f) * quadW, (y0 - 0.5f) * quadH},
+                                                {(intA[k].second - 0.5f) * quadW, (y0 - 0.5f) * quadH},
+                                                {(intB[k].second - 0.5f) * quadW, (y1 - 0.5f) * quadH},
+                                                {(intB[k].first - 0.5f) * quadW, (y1 - 0.5f) * quadH}};
+                                            spriteBatch2D_.SubmitPolygon2D(unrotMat, trap, 4u, navCol, tl.sortingOrder, effYSort, pickId);
+                                        }
+                                    }
+                                }
+                                spriteBatch2D_.SubmitPolygon2D(
+                                    unrotMat, localPts.data(), localPts.size(),
+                                    FloatColor{0.92f, 0.22f, 0.26f, 0.34f}, tl.sortingOrder + 1, effYSort, pickId);
+                            }
+                        } else {
+                            q.color = navCol;
+                            spriteBatch2D_.SubmitQuad(q);
+                        }
+                    } else {
+                        spriteBatch2D_.SubmitQuad(q);
+                    }
+
+                    // Optional editor heatmap debug overlay (Walkable / Buildable / Elevation)
+                    if (options.tilemapDebugOverlayMode > 0 && options.tilemapDebugOverlayMode <= 3 && tl.layerKind == 0) {
+                        FloatColor ovCol{0.2f, 0.85f, 0.45f, 0.32f};
+                        if (options.tilemapDebugOverlayMode == 1) {
+                            const bool walk = tDef ? tDef->walkable : true;
+                            ovCol = walk ? FloatColor{0.18f, 0.85f, 0.42f, 0.30f} : FloatColor{0.92f, 0.22f, 0.20f, 0.42f};
+                        } else if (options.tilemapDebugOverlayMode == 2) {
+                            const bool bld = tDef ? tDef->buildable : true;
+                            ovCol = bld ? FloatColor{0.20f, 0.72f, 0.96f, 0.30f} : FloatColor{0.95f, 0.58f, 0.16f, 0.38f};
+                        } else {
+                            const float t = std::clamp(static_cast<float>(cellElev + 2) / 6.0f, 0.0f, 1.0f);
+                            ovCol = FloatColor{t, 0.45f + 0.35f * (1.0f - t), 1.0f - t, 0.36f};
+                        }
+                        SpriteQuad2DDesc ov{};
+                        ov.worldTransform = cellMat;
+                        ov.size = {effCellW * 0.90f, effCellH * 0.90f};
+                        ov.pivot = {0.5f, 0.5f};
+                        ov.color = ovCol;
+                        ov.sortingOrder = tl.sortingOrder + 50;
+                        ov.lit2D = false;
+                        ov.pickId = 0u;
+                        spriteBatch2D_.SubmitQuad(ov);
+                    }
+                }
+            }
+        }
+
+        // Resolve effective Sprite2D (merging AnimatedSprite2D or Animator2D pose)
+        std::optional<Sprite2DData> effectiveSprite = e.sprite2D;
+        if (!effectiveSprite.has_value() && e.animatedSprite2D.has_value()) {
+            const auto& as = *e.animatedSprite2D;
+            Sprite2DData sp{};
+            sp.texturePath = as.atlasPath;
+            sp.color = as.color;
+            sp.size = as.size;
+            sp.pivot = as.pivot;
+            sp.flipX = as.flipH;
+            sp.flipY = as.flipV;
+            sp.ySortEnabled = as.ySortEnabled;
+            sp.pixelSnap = as.pixelSnap;
+            sp.sortingOrder = as.sortingOrder;
+            const auto seqs = as.ParseSequences();
+            const AnimatedSprite2DSequence* matchedSeq = nullptr;
+            for (const auto& sq : seqs) {
+                if (sq.name == as.animation) { matchedSeq = &sq; break; }
+            }
+            if (!matchedSeq && !seqs.empty()) matchedSeq = &seqs[0];
+            if (matchedSeq && !matchedSeq->frames.empty()) {
+                const int fi = std::clamp(as.frame, 0, static_cast<int>(matchedSeq->frames.size()) - 1);
+                const auto& fr = matchedSeq->frames[static_cast<std::size_t>(fi)];
+                sp.sliceName = fr.sliceName;
+                if (!fr.atlasPathOverride.empty()) sp.texturePath = fr.atlasPathOverride;
+                if (fr.flipX) sp.flipX = !sp.flipX;
+                if (fr.flipY) sp.flipY = !sp.flipY;
+            }
+            if (std::fabs(as.offset.x) > 1e-6f || std::fabs(as.offset.y) > 1e-6f) {
+                entityWorld = entityWorld.Multiply(FloatMat4::Trs(
+                    as.offset.x, as.offset.y, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
+            }
+            effectiveSprite = std::move(sp);
+        }
+        const anim2d::Anim2DEvaluatedPose* activeAnim2dPose = nullptr;
+        if (e.animator2D.has_value() && e.animator2D->syncSpriteRenderer) {
+            const anim2d::Anim2DEvaluatedPose* activePose = nullptr;
+            if (options.liveAnim2DRuntime && options.liveAnim2DInstances) {
+                const auto aIt = options.liveAnim2DInstances->find(pickId);
+                if (aIt != options.liveAnim2DInstances->end()) {
+                    activePose = options.liveAnim2DRuntime->GetEvaluatedPose(aIt->second);
+                }
+            } else {
+                const auto pIt = editAnim2DPoses.find(e.id);
+                if (pIt != editAnim2DPoses.end()) activePose = &pIt->second;
+            }
+            activeAnim2dPose = activePose;
+            if (activePose && (!activePose->baseColorPath.empty() || !effectiveSprite.has_value())) {
+                if (!effectiveSprite.has_value()) effectiveSprite.emplace();
+                if (!activePose->baseColorPath.empty()) effectiveSprite->texturePath = activePose->baseColorPath;
+                if (!activePose->normalMapPath.empty()) effectiveSprite->normalMapPath = activePose->normalMapPath;
+                if (!activePose->emissiveMapPath.empty()) effectiveSprite->emissiveMapPath = activePose->emissiveMapPath;
+                if (!activePose->sliceName.empty()) effectiveSprite->sliceName = activePose->sliceName;
+                effectiveSprite->flipX = activePose->flipX;
+                effectiveSprite->flipY = activePose->flipY;
+                effectiveSprite->pivot = {activePose->pivotX, activePose->pivotY};
+                if (activePose->worldWidth > 1e-4f && activePose->worldHeight > 1e-4f) {
+                    effectiveSprite->size = {activePose->worldWidth, activePose->worldHeight};
+                }
+            }
+        }
+        if (effectiveSprite.has_value()) {
+            if (socketHasOrder) effectiveSprite->sortingOrder = socketSortingOrder;
+            if (socketHasFlipX) effectiveSprite->flipX = socketFlipX;
+            if (hasInheritedMaskTint) effectiveSprite->maskTint = inheritedMaskTint;
+        }
+
+        FloatMat4 spriteWorld;
+        if (effectiveSprite) {
+            spriteWorld = ApplyBillboardModeToWorldMatrix(entityWorld, camera, effectiveSprite->billboardMode);
+            if (effectiveSprite->pixelSnap) {
+                spriteWorld.m[3] = std::round(spriteWorld.m[3] * 32.0f) / 32.0f;
+                spriteWorld.m[7] = std::round(spriteWorld.m[7] * 32.0f) / 32.0f;
+            }
+        }
+        if (effectiveSprite && isSpriteVisible(*effectiveSprite, spriteWorld)) {
+            const auto& sp = *effectiveSprite;
             RhiTextureHandle spTex = kInvalidRhiTexture;
             RhiTextureHandle spNormalTex = kInvalidRhiTexture;
             RhiTextureHandle spEmissiveTex = kInvalidRhiTexture;
@@ -1695,7 +2373,7 @@ void WorldRenderer::RenderFlattenedScene(
                 spEmissiveTex = GetOrUploadTextureFromFile(target, ResolveAssetPath(options.assetRootDir, sp.emissiveMapPath));
             }
             SpriteQuad2DDesc q{};
-            q.worldTransform = ApplyBillboardModeToWorldMatrix(entityWorld, camera, sp.billboardMode);
+            q.worldTransform = spriteWorld;
             q.size = sp.size;
             q.pivot = sp.pivot;
             q.uvRect = sp.uvRect;
@@ -1758,16 +2436,78 @@ void WorldRenderer::RenderFlattenedScene(
                 }
             }
             spriteBatch2D_.SubmitQuad(q);
+
+            if (activeAnim2dPose && !activeAnim2dPose->activeOverlays.empty()) {
+                for (const auto& ov : activeAnim2dPose->activeOverlays) {
+                    if (ov.texturePath.empty()) continue;
+                    const std::filesystem::path fullOv = ResolveAssetPath(options.assetRootDir, ov.texturePath);
+                    const RhiTextureHandle ovTex = GetOrUploadTextureFromFile(target, fullOv);
+                    if (ovTex == kInvalidRhiTexture) continue;
+                    const CachedTextureMeta& ovMeta = GetOrLoadTextureMeta(fullOv);
+                    SpriteQuad2DDesc oq{};
+                    FloatMat4 ovWorld = spriteWorld;
+                    ovWorld.m[3] += ov.localX;
+                    ovWorld.m[7] += ov.localY;
+                    oq.worldTransform = ovWorld;
+                    oq.size = {ov.width, ov.height};
+                    oq.pivot = {0.5f, 0.5f};
+                    oq.uvRect = {0.0f, 0.0f, 1.0f, 1.0f};
+                    if (!ov.sliceName.empty() && ovMeta.importMeta.valid) {
+                        const std::uint32_t otw = ovMeta.width > 0u ? ovMeta.width : static_cast<std::uint32_t>(std::max(0, ovMeta.importMeta.texW));
+                        const std::uint32_t oth = ovMeta.height > 0u ? ovMeta.height : static_cast<std::uint32_t>(std::max(0, ovMeta.importMeta.texH));
+                        if (const auto* osl = ovMeta.importMeta.FindSlice(ov.sliceName)) {
+                            if (osl->hasPixelRect && otw > 0u && oth > 0u) {
+                                oq.uvRect = {
+                                    static_cast<float>(osl->pxX) / static_cast<float>(otw),
+                                    static_cast<float>(osl->pxY) / static_cast<float>(oth),
+                                    static_cast<float>(osl->pxX + osl->pxW) / static_cast<float>(otw),
+                                    static_cast<float>(osl->pxY + osl->pxH) / static_cast<float>(oth)};
+                            } else if (osl->hasExplicitUv) {
+                                oq.uvRect = {osl->u0, osl->v0, osl->u1, osl->v1};
+                            }
+                        }
+                    }
+                    oq.color = {1.0f, 1.0f, 1.0f, 1.0f};
+                    oq.texture = ovTex;
+                    oq.sortingOrder = q.sortingOrder + ov.sortingOrderOffset;
+                    oq.ySort = q.ySort;
+                    oq.flipX = ov.flipX;
+                    oq.lit2D = false;
+                    oq.pickId = pickId;
+                    spriteBatch2D_.SubmitQuad(oq);
+                }
+            }
         }
 
-        if (e.particleEmitter2D.has_value() && e.particleEmitter2D->emitting) {
+        if (e.particleEmitter2D.has_value()) {
             const auto& pe = *e.particleEmitter2D;
+            RhiTextureHandle peTex = kInvalidRhiTexture;
+            const CachedTextureMeta* peMeta = nullptr;
+            if (!pe.texturePath.empty()) {
+                const std::filesystem::path fullPe = ResolveAssetPath(options.assetRootDir, pe.texturePath);
+                peTex = GetOrUploadTextureFromFile(target, fullPe);
+                peMeta = &GetOrLoadTextureMeta(fullPe);
+            }
+            std::vector<std::string_view> peSlices;
+            if (!pe.sliceNamesCsv.empty()) {
+                std::size_t pos = 0u;
+                while (pos <= pe.sliceNamesCsv.size()) {
+                    const std::size_t comma = pe.sliceNamesCsv.find(',', pos);
+                    const std::string_view seg = (comma == std::string_view::npos)
+                        ? std::string_view(pe.sliceNamesCsv).substr(pos)
+                        : std::string_view(pe.sliceNamesCsv).substr(pos, comma - pos);
+                    if (!seg.empty()) peSlices.push_back(seg);
+                    if (comma == std::string_view::npos) break;
+                    pos = comma + 1u;
+                }
+            }
+
             const float life = std::max(0.05f, pe.lifetime);
             const float simTime = (options.elapsedTimeSec > 0.0f) ? options.elapsedTimeSec : (life * 0.45f);
-            const int count = std::clamp(static_cast<int>(std::ceil(pe.emissionRate * life)), 1, 96);
             const float halfSpreadRad = pe.spreadDeg * 0.5f * kDegToRad;
-            for (int p = 0; p < count; ++p) {
-                std::uint64_t seed = (e.id * 2654435761ULL) ^ (static_cast<std::uint64_t>(p + 1) * 2246822519ULL);
+
+            auto submitOneParticle = [&](std::uint64_t seed, float age, int zIndex) {
+                if (age < 0.0f || age >= life) return;
                 auto nextUnit = [&]() noexcept -> float {
                     seed ^= seed >> 12u;
                     seed ^= seed << 25u;
@@ -1775,12 +2515,9 @@ void WorldRenderer::RenderFlattenedScene(
                     const std::uint32_t v = static_cast<std::uint32_t>((seed * 2685821657736338717ULL) >> 32u);
                     return static_cast<float>(v & 0xFFFFu) * (1.0f / 65535.0f);
                 };
-                const float phase = nextUnit();
                 const float angleJitter = (nextUnit() * 2.0f - 1.0f) * halfSpreadRad;
                 const float speedScale = 0.75f + 0.50f * nextUnit();
-                const float age = std::fmod(simTime + phase * life, life);
                 const float u = std::clamp(age / life, 0.0f, 1.0f);
-
                 const float ang = (90.0f * kDegToRad) + angleJitter;
                 const float vx = std::cos(ang) * pe.speed * speedScale;
                 const float vy = std::sin(ang) * pe.speed * speedScale;
@@ -1790,18 +2527,66 @@ void WorldRenderer::RenderFlattenedScene(
 
                 SpriteQuad2DDesc pq{};
                 pq.worldTransform = entityWorld.Multiply(FloatMat4::Trs(
-                    lx, ly, 0.02f + static_cast<float>(p) * 0.0002f,
+                    lx, ly, 0.02f + static_cast<float>(zIndex) * 0.0002f,
                     0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
                 pq.size = {sz, sz};
+                pq.texture = peTex;
+                if (peMeta && peMeta->importMeta.valid && !peSlices.empty()) {
+                    std::size_t sfIdx = 0u;
+                    if (pe.frameFps > 0.05f) {
+                        sfIdx = static_cast<std::size_t>(std::floor(age * pe.frameFps)) % peSlices.size();
+                    } else {
+                        sfIdx = std::min<std::size_t>(
+                            peSlices.size() - 1u,
+                            static_cast<std::size_t>(u * static_cast<float>(peSlices.size())));
+                    }
+                    if (const auto* sl = peMeta->importMeta.FindSlice(peSlices[sfIdx])) {
+                        const std::uint32_t tw = peMeta->width > 0u ? peMeta->width : static_cast<std::uint32_t>(std::max(1, peMeta->importMeta.texW));
+                        const std::uint32_t th = peMeta->height > 0u ? peMeta->height : static_cast<std::uint32_t>(std::max(1, peMeta->importMeta.texH));
+                        if (sl->hasPixelRect && tw > 0u && th > 0u) {
+                            pq.uvRect = {
+                                static_cast<float>(sl->pxX) / static_cast<float>(tw),
+                                static_cast<float>(sl->pxY) / static_cast<float>(th),
+                                static_cast<float>(sl->pxX + sl->pxW) / static_cast<float>(tw),
+                                static_cast<float>(sl->pxY + sl->pxH) / static_cast<float>(th)};
+                        } else if (sl->hasExplicitUv) {
+                            pq.uvRect = {sl->u0, sl->v0, sl->u1, sl->v1};
+                        }
+                    }
+                }
                 pq.color = FloatColor{
                     pe.startColor.r + (pe.endColor.r - pe.startColor.r) * u,
                     pe.startColor.g + (pe.endColor.g - pe.startColor.g) * u,
                     pe.startColor.b + (pe.endColor.b - pe.startColor.b) * u,
                     pe.startColor.a + (pe.endColor.a - pe.startColor.a) * u};
-                pq.sortingOrder = 20;
-                pq.lit2D = false;
+                pq.sortingOrder = socketHasOrder ? socketSortingOrder : pe.sortingOrder;
+                pq.lit2D = (pe.blendMode == 0) && use2DLighting && (peTex != kInvalidRhiTexture);
                 pq.pickId = pickId;
                 spriteBatch2D_.SubmitQuad(pq);
+            };
+
+            if (pe.emitting && pe.emissionRate > 0.001f) {
+                const int count = std::clamp(static_cast<int>(std::ceil(pe.emissionRate * life)), 1, 96);
+                for (int p = 0; p < count; ++p) {
+                    const std::uint64_t baseSeed = (e.id * 2654435761ULL) ^ (static_cast<std::uint64_t>(p + 1) * 2246822519ULL);
+                    std::uint64_t ps = baseSeed;
+                    ps ^= ps >> 12u; ps ^= ps << 25u; ps ^= ps >> 27u;
+                    const float phase = static_cast<float>(((ps * 2685821657736338717ULL) >> 32u) & 0xFFFFu) * (1.0f / 65535.0f);
+                    const float cycleLen = life * (1.0f + std::clamp(pe.intervalJitter, 0.0f, 1.0f) * 1.5f);
+                    const float age = std::fmod(simTime + phase * cycleLen, cycleLen);
+                    submitOneParticle(baseSeed, age, p);
+                }
+            }
+
+            if (options.liveParticleBursts2D) {
+                const auto bIt = options.liveParticleBursts2D->find(pickId);
+                if (bIt != options.liveParticleBursts2D->end()) {
+                    for (std::size_t bi = 0u; bi < bIt->second.size(); ++bi) {
+                        const float age = options.elapsedTimeSec - bIt->second[bi];
+                        const std::uint64_t bSeed = (e.id * 2654435761ULL) ^ (static_cast<std::uint64_t>(bi + 77u) * 2246822519ULL);
+                        submitOneParticle(bSeed, age, static_cast<int>(bi) + 100);
+                    }
+                }
             }
         }
 
@@ -1932,9 +2717,117 @@ void WorldRenderer::RenderFlattenedScene(
                 for (std::size_t ni = 0u; ni < abNodes.size(); ++ni) {
                     const auto& nd = abNodes[ni];
                     const bool hidden = (ni < poseSpan.size()) ? poseSpan[ni].hidden : (nd.hidden != 0u);
-                    if (hidden || nd.pathsRange.count == 0u) continue;
+                    if (hidden) continue;
                     const float nodeOpacity = (ni < poseSpan.size()) ? poseSpan[ni].opacity : nd.opacity;
                     if (nodeOpacity <= 0.001f) continue;
+
+                    const auto& m2 = worldMats[ni];
+                    const std::uint32_t globalNi = ab.nodesRange.offset + static_cast<std::uint32_t>(ni);
+
+                    // Unified 2D Sprite-Sheet Frame / Slot Attachment emission
+                    if (!docPtr->spriteFrames.empty()) {
+                        std::uint32_t sfIdx = aero::motion::kMotionInvalidIndex;
+                        if (ni < poseSpan.size() &&
+                            (poseSpan[ni].hasSlotAttachmentOverride ||
+                             poseSpan[ni].slotAttachmentIdx != aero::motion::kMotionInvalidIndex)) {
+                            sfIdx = poseSpan[ni].slotAttachmentIdx;
+                        } else {
+                            for (const auto& sl : docPtr->slots) {
+                                if (sl.anchorNodeIdx == globalNi || sl.anchorNodeIdx == static_cast<std::uint32_t>(ni)) {
+                                    sfIdx = sl.defaultAttachmentIdx;
+                                    break;
+                                }
+                            }
+                            if (sfIdx == aero::motion::kMotionInvalidIndex) {
+                                for (std::uint32_t si = 0u; si < docPtr->spriteFrames.size(); ++si) {
+                                    if (docPtr->spriteFrames[si].ownerNodeIdx == globalNi ||
+                                        docPtr->spriteFrames[si].ownerNodeIdx == static_cast<std::uint32_t>(ni)) {
+                                        sfIdx = si;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (sfIdx < docPtr->spriteFrames.size()) {
+                            const auto& sf = docPtr->spriteFrames[sfIdx];
+                            const std::string_view texUri = docPtr->ResolveString(sf.textureUri);
+                            const std::string_view slName = docPtr->ResolveString(sf.sliceName);
+                            RhiTextureHandle sfTex = kInvalidRhiTexture;
+                            const CachedTextureMeta* sfMeta = nullptr;
+                            if (!texUri.empty()) {
+                                const std::filesystem::path fullSf = ResolveAssetPath(options.assetRootDir, std::string(texUri));
+                                sfTex = GetOrUploadTextureFromFile(target, fullSf);
+                                sfMeta = &GetOrLoadTextureMeta(fullSf);
+                            }
+
+                            FloatVec4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+                            float frameW = 64.0f;
+                            float frameH = 64.0f;
+                            if (sfMeta && sfMeta->importMeta.valid) {
+                                const std::uint32_t tw = sfMeta->width > 0u
+                                    ? sfMeta->width
+                                    : static_cast<std::uint32_t>(std::max(0, sfMeta->importMeta.texW));
+                                const std::uint32_t th = sfMeta->height > 0u
+                                    ? sfMeta->height
+                                    : static_cast<std::uint32_t>(std::max(0, sfMeta->importMeta.texH));
+                                if (tw > 0u && th > 0u) {
+                                    frameW = static_cast<float>(tw);
+                                    frameH = static_cast<float>(th);
+                                }
+                                if (!slName.empty()) {
+                                    if (const auto* sl = sfMeta->importMeta.FindSlice(slName)) {
+                                        if (sl->hasPixelRect && tw > 0u && th > 0u) {
+                                            uvRect = {
+                                                static_cast<float>(sl->pxX) / static_cast<float>(tw),
+                                                static_cast<float>(sl->pxY) / static_cast<float>(th),
+                                                static_cast<float>(sl->pxX + sl->pxW) / static_cast<float>(tw),
+                                                static_cast<float>(sl->pxY + sl->pxH) / static_cast<float>(th)};
+                                            frameW = static_cast<float>(std::max(1, sl->pxW));
+                                            frameH = static_cast<float>(std::max(1, sl->pxH));
+                                        } else if (sl->hasExplicitUv) {
+                                            uvRect = {sl->u0, sl->v0, sl->u1, sl->v1};
+                                        }
+                                    }
+                                }
+                            } else if (sfMeta && sfMeta->width > 0u && sfMeta->height > 0u) {
+                                frameW = static_cast<float>(sfMeta->width);
+                                frameH = static_cast<float>(sfMeta->height);
+                            }
+
+                            const float wx = (m2.tx - centerOffX) * invPpu;
+                            const float wy = (centerOffY - m2.ty) * invPpu;
+                            const float sx = std::sqrt(m2.m00 * m2.m00 + m2.m10 * m2.m10) * sf.scaleX;
+                            const float sy = std::sqrt(m2.m01 * m2.m01 + m2.m11 * m2.m11) * sf.scaleY;
+                            const float rotZ = -std::atan2(m2.m10, m2.m00);
+                            const float halfZ = 0.5f * rotZ;
+
+                            FloatColor sprCol{1.0f, 1.0f, 1.0f, nodeOpacity};
+                            if (ni < poseSpan.size() && poseSpan[ni].hasFillColorOverride) {
+                                sprCol = UnpackMotionArgb(poseSpan[ni].fillColorOverride, nodeOpacity);
+                            }
+
+                            SpriteQuad2DDesc sq{};
+                            sq.worldTransform = actorBase.Multiply(FloatMat4::Trs(
+                                wx, wy, static_cast<float>(ni) * 0.001f,
+                                0.0f, 0.0f, std::sin(halfZ), std::cos(halfZ),
+                                sx, sy, 1.0f));
+                            sq.size = {frameW * invPpu, frameH * invPpu};
+                            sq.pivot = {sf.pivotX, sf.pivotY};
+                            sq.uvRect = uvRect;
+                            sq.color = sprCol;
+                            sq.texture = sfTex;
+                            sq.flipX = (sf.flipFlags & 1u) != 0u;
+                            sq.flipY = (sf.flipFlags & 2u) != 0u;
+                            sq.sortingOrder = (e.sprite2D.has_value() ? (e.sprite2D->sortingOrder + 1) : 10) + static_cast<int>(ni);
+                            sq.ySort = e.sprite2D.has_value() ? e.sprite2D->ySortEnabled : false;
+                            sq.lit2D = use2DLighting;
+                            sq.pickId = pickId;
+                            spriteBatch2D_.SubmitQuad(sq);
+                            emittedAnyShape = true;
+                        }
+                    }
+
+                    if (nd.pathsRange.count == 0u) continue;
 
                     FloatColor fillCol{0.35f, 0.78f, 0.98f, nodeOpacity};
                     const auto paints = docPtr->paints.subspan(nd.paintsRange.offset, nd.paintsRange.count);
@@ -1948,7 +2841,6 @@ void WorldRenderer::RenderFlattenedScene(
                         }
                     }
 
-                    const auto& m2 = worldMats[ni];
                     const auto paths = docPtr->paths.subspan(nd.pathsRange.offset, nd.pathsRange.count);
                     for (const auto& pathDef : paths) {
                         float pw = (ni < poseSpan.size() && poseSpan[ni].hasWidthOverride) ? poseSpan[ni].width : pathDef.width;
@@ -2044,31 +2936,84 @@ void WorldRenderer::RenderFlattenedScene(
             if (options.skipLockedGizmos && e.locked) continue;
             const FloatMat4 wm = worldMatrixOf(i);
 
-            if (draw2DColliders && e.collider2D.has_value()) {
-                const auto& c = *e.collider2D;
-                const float r = c.isTrigger ? 0.18f : 0.22f;
-                const float g = c.isTrigger ? 0.85f : 0.94f;
-                const float b = c.isTrigger ? 0.96f : 0.42f;
-                const FloatVec3 pts[4] = {
-                    {c.offset.x - c.halfExtents.x, c.offset.y - c.halfExtents.y, 0.02f},
-                    {c.offset.x + c.halfExtents.x, c.offset.y - c.halfExtents.y, 0.02f},
-                    {c.offset.x + c.halfExtents.x, c.offset.y + c.halfExtents.y, 0.02f},
-                    {c.offset.x - c.halfExtents.x, c.offset.y + c.halfExtents.y, 0.02f}};
-                Float4 wpts[4];
-                for (int k = 0; k < 4; ++k) {
-                    wpts[k] = wm.TransformVec4(pts[k].x, pts[k].y, pts[k].z, 1.0f);
+            if (draw2DColliders && e.collision2D.has_value()) {
+                const auto& c = *e.collision2D;
+                float r = 0.22f, g = 0.94f, b = 0.42f, alpha = 0.95f;
+                if (c.disabled) {
+                    r = 0.55f; g = 0.58f; b = 0.62f; alpha = 0.45f;
+                } else if (c.role == 1) {
+                    r = 1.0f; g = 0.25f; b = 0.28f;
+                } else if (c.role == 2) {
+                    r = 1.0f; g = 0.85f; b = 0.22f;
+                } else if (c.isTrigger || c.role == 3) {
+                    r = 0.18f; g = 0.85f; b = 0.96f;
                 }
-                for (int k = 0; k < 4; ++k) {
-                    const int nk = (k + 1) % 4;
-                    target.DrawLine3D(wpts[k].x, wpts[k].y, wpts[k].z, wpts[nk].x, wpts[nk].y, wpts[nk].z, viewProj, r, g, b, 0.95f, false);
+                if (c.shapeKind == 1) {
+                    constexpr int kSegs = 20;
+                    const float rad = std::max(0.05f, c.radius);
+                    for (int k = 0; k < kSegs; ++k) {
+                        const float a0 = (static_cast<float>(k) / static_cast<float>(kSegs)) * 6.2831853f;
+                        const float a1 = (static_cast<float>(k + 1) / static_cast<float>(kSegs)) * 6.2831853f;
+                        const Float4 p0 = wm.TransformVec4(c.offset.x + std::cos(a0) * rad, c.offset.y + std::sin(a0) * rad, 0.02f, 1.0f);
+                        const Float4 p1 = wm.TransformVec4(c.offset.x + std::cos(a1) * rad, c.offset.y + std::sin(a1) * rad, 0.02f, 1.0f);
+                        target.DrawLine3D(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, viewProj, r, g, b, alpha, false);
+                    }
+                } else {
+                    const FloatVec3 pts[4] = {
+                        {c.offset.x - c.halfExtents.x, c.offset.y - c.halfExtents.y, 0.02f},
+                        {c.offset.x + c.halfExtents.x, c.offset.y - c.halfExtents.y, 0.02f},
+                        {c.offset.x + c.halfExtents.x, c.offset.y + c.halfExtents.y, 0.02f},
+                        {c.offset.x - c.halfExtents.x, c.offset.y + c.halfExtents.y, 0.02f}};
+                    Float4 wpts[4];
+                    for (int k = 0; k < 4; ++k) {
+                        wpts[k] = wm.TransformVec4(pts[k].x, pts[k].y, pts[k].z, 1.0f);
+                    }
+                    for (int k = 0; k < 4; ++k) {
+                        const int nk = (k + 1) % 4;
+                        target.DrawLine3D(wpts[k].x, wpts[k].y, wpts[k].z, wpts[nk].x, wpts[nk].y, wpts[nk].z, viewProj, r, g, b, alpha, false);
+                    }
                 }
             }
 
-            if (draw2DColliders && e.tilemap2D.has_value() && e.tilemap2D->collisionEnabled) {
-                FloatTransform3D approxTr = e.localTransform;
-                approxTr.position = {wm.m[3], wm.m[7], wm.m[11]};
+            if (draw2DColliders && (e.tilemap2D.has_value() || e.tilemapLayer.has_value())) {
                 std::vector<TileColliderStrip2D> strips;
-                e.tilemap2D->BakeMergedColliderStrips(e.id, approxTr, strips);
+                if (e.tilemap2D.has_value() && e.tilemap2D->collisionEnabled) {
+                    const TextureImportMetadata* tsMeta = nullptr;
+                    if (!e.tilemap2D->tilesetPath.empty()) {
+                        tsMeta = &GetOrLoadTextureMeta(ResolveAssetPath(options.assetRootDir, e.tilemap2D->tilesetPath)).importMeta;
+                    }
+                    FloatTransform3D approxTr = e.localTransform;
+                    approxTr.position = {wm.m[3], wm.m[7], wm.m[11]};
+                    e.tilemap2D->BakeMergedColliderStrips(e.id, approxTr, strips, tsMeta);
+                }
+                if (e.tilemapLayer.has_value() && e.tilemapLayer->collisionEnabled) {
+                    const TilemapGrid* pg = resolveAncestorGrid(i);
+                    const int ew = e.tilemapLayer->width > 0 ? e.tilemapLayer->width : (pg ? pg->width : 8);
+                    const int eh = e.tilemapLayer->height > 0 ? e.tilemapLayer->height : (pg ? pg->height : 4);
+                    const float ets = e.tilemapLayer->tileSize > 0.0f ? e.tilemapLayer->tileSize : (pg ? pg->tileSize : 1.0f);
+                    const std::string& effTsAssetPath = !e.tilemapLayer->tileSetPath.empty()
+                        ? e.tilemapLayer->tileSetPath
+                        : (pg ? pg->tileSetPath : std::string{});
+                    const std::string& effTsPath = !e.tilemapLayer->tilesetPath.empty()
+                        ? e.tilemapLayer->tilesetPath
+                        : (pg ? pg->tilesetPath : std::string{});
+                    const TileSetAsset* tsAsset = !effTsAssetPath.empty()
+                        ? GetOrLoadTileSet(ResolveAssetPath(options.assetRootDir, effTsAssetPath))
+                        : ((effTsPath.size() > 9u && effTsPath.compare(effTsPath.size() - 9u, 9u, ".atileset") == 0)
+                            ? GetOrLoadTileSet(ResolveAssetPath(options.assetRootDir, effTsPath))
+                            : nullptr);
+                    const TextureImportMetadata* tsMeta = nullptr;
+                    if (!tsAsset && !effTsPath.empty()) {
+                        tsMeta = &GetOrLoadTextureMeta(ResolveAssetPath(options.assetRootDir, effTsPath)).importMeta;
+                    }
+                    FloatTransform3D approxTr = e.localTransform;
+                    approxTr.position = {wm.m[3], wm.m[7], wm.m[11]};
+                    approxTr.scale.x = std::sqrt(wm.m[0] * wm.m[0] + wm.m[4] * wm.m[4]);
+                    approxTr.scale.y = std::sqrt(wm.m[1] * wm.m[1] + wm.m[5] * wm.m[5]);
+                    std::vector<TileColliderStrip2D> lStrips;
+                    e.tilemapLayer->BakeMergedColliderStrips(e.id, ew, eh, ets, approxTr, lStrips, tsMeta, tsAsset, pg);
+                    strips.insert(strips.end(), lStrips.begin(), lStrips.end());
+                }
                 for (const auto& st : strips) {
                     const float r = st.oneWay ? 0.98f : 0.20f;
                     const float g = st.oneWay ? 0.78f : 0.92f;
@@ -2077,10 +3022,56 @@ void WorldRenderer::RenderFlattenedScene(
                     const float x1 = static_cast<float>(st.maxX);
                     const float y0 = static_cast<float>(st.minY);
                     const float y1 = static_cast<float>(st.maxY);
-                    target.DrawLine3D(x0, y0, 0.03f, x1, y0, 0.03f, viewProj, r, g, b, 0.90f, false);
-                    target.DrawLine3D(x1, y0, 0.03f, x1, y1, 0.03f, viewProj, r, g, b, 0.90f, false);
-                    target.DrawLine3D(x1, y1, 0.03f, x0, y1, 0.03f, viewProj, r, g, b, 0.90f, false);
-                    target.DrawLine3D(x0, y1, 0.03f, x0, y0, 0.03f, viewProj, r, g, b, 0.90f, false);
+                    if (st.shapeKind == 1u) {
+                        target.DrawLine3D(x0, y0, 0.03f, x1, y0, 0.03f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x1, y0, 0.03f, x1, y1, 0.03f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x1, y1, 0.03f, x0, y0, 0.03f, viewProj, r, g, b, 0.95f, false);
+                    } else if (st.shapeKind == 2u) {
+                        target.DrawLine3D(x0, y0, 0.03f, x1, y0, 0.03f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x0, y1, 0.03f, x0, y0, 0.03f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x1, y0, 0.03f, x0, y1, 0.03f, viewProj, r, g, b, 0.95f, false);
+                    } else {
+                        target.DrawLine3D(x0, y0, 0.03f, x1, y0, 0.03f, viewProj, r, g, b, 0.90f, false);
+                        target.DrawLine3D(x1, y0, 0.03f, x1, y1, 0.03f, viewProj, r, g, b, 0.90f, false);
+                        target.DrawLine3D(x1, y1, 0.03f, x0, y1, 0.03f, viewProj, r, g, b, 0.90f, false);
+                        target.DrawLine3D(x0, y1, 0.03f, x0, y0, 0.03f, viewProj, r, g, b, 0.90f, false);
+                    }
+                }
+            }
+
+            if (draw2DColliders && e.animator2D.has_value() && options.liveAnim2DRuntime && options.liveAnim2DInstances) {
+                const std::uint64_t pickId = entities[i].documentEntityId != 0 ? entities[i].documentEntityId : e.id;
+                const auto aIt = options.liveAnim2DInstances->find(pickId);
+                if (aIt != options.liveAnim2DInstances->end() && options.liveAnim2DRuntime->IsAlive(aIt->second)) {
+                    const float sx = std::max(0.01f, std::sqrt(wm.m[0] * wm.m[0] + wm.m[4] * wm.m[4]));
+                    const float sy = std::max(0.01f, std::sqrt(wm.m[1] * wm.m[1] + wm.m[5] * wm.m[5]));
+                    const float rotRad = std::atan2(wm.m[4], wm.m[0]);
+                    std::vector<anim2d::Anim2DWorldCollider> cols2d;
+                    options.liveAnim2DRuntime->CollectWorldColliders(
+                        aIt->second, wm.m[3], wm.m[7], rotRad, sx, sy, cols2d);
+                    for (const auto& mc : cols2d) {
+                        const float r = (mc.role == anim2d::Anim2DColliderRole::Hitbox)
+                            ? 0.98f
+                            : ((mc.role == anim2d::Anim2DColliderRole::Hurtbox) ? 0.24f : 0.20f);
+                        const float g = (mc.role == anim2d::Anim2DColliderRole::Hitbox)
+                            ? 0.28f
+                            : ((mc.role == anim2d::Anim2DColliderRole::Hurtbox) ? 0.94f : 0.85f);
+                        const float b = (mc.role == anim2d::Anim2DColliderRole::Hitbox)
+                            ? 0.32f
+                            : ((mc.role == anim2d::Anim2DColliderRole::Hurtbox) ? 0.44f : 0.98f);
+                        const float ax = std::cos(mc.rotationRad) * mc.halfW;
+                        const float ay = std::sin(mc.rotationRad) * mc.halfW;
+                        const float bx = -std::sin(mc.rotationRad) * mc.halfH;
+                        const float by = std::cos(mc.rotationRad) * mc.halfH;
+                        const float x0 = mc.centerX - ax - bx, y0 = mc.centerY - ay - by;
+                        const float x1 = mc.centerX + ax - bx, y1 = mc.centerY + ay - by;
+                        const float x2 = mc.centerX + ax + bx, y2 = mc.centerY + ay + by;
+                        const float x3 = mc.centerX - ax + bx, y3 = mc.centerY - ay + by;
+                        target.DrawLine3D(x0, y0, 0.04f, x1, y1, 0.04f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x1, y1, 0.04f, x2, y2, 0.04f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x2, y2, 0.04f, x3, y3, 0.04f, viewProj, r, g, b, 0.95f, false);
+                        target.DrawLine3D(x3, y3, 0.04f, x0, y0, 0.04f, viewProj, r, g, b, 0.95f, false);
+                    }
                 }
             }
 

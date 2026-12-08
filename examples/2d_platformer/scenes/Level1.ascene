@@ -55,4 +55,4 @@ rot=0.0000,0.0000,0.0000
 scale=1.0000,1.0000,1.0000
 prefab.guid=22222222-1111-4000-8000-000000000001
 prefab.path="prefabs/Coin.ascene"
-prefab.override.1/SpriteRenderer2D/SortingOrder=int(10)
+prefab.override.1/Sprite2D/SortingOrder=int(10)

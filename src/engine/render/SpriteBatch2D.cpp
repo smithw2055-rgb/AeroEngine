@@ -167,6 +167,121 @@ void SpriteBatch2D::SubmitQuad(const SpriteQuad2DDesc& desc) {
         desc.ySort, desc.lit2D, desc.pickId);
 }
 
+void SpriteBatch2D::SubmitTriangle2D(
+    const FloatMat4& worldMat,
+    const FloatVec2& p0,
+    const FloatVec2& p1,
+    const FloatVec2& p2,
+    const FloatColor& color,
+    int sortingOrder,
+    bool ySort,
+    std::uint64_t pickId) {
+    const Float4 wp0 = worldMat.TransformVec4(p0.x, p0.y, 0.0f, 1.0f);
+    const Float4 wp1 = worldMat.TransformVec4(p1.x, p1.y, 0.0f, 1.0f);
+    const Float4 wp2 = worldMat.TransformVec4(p2.x, p2.y, 0.0f, 1.0f);
+    const Float4 originW = worldMat.TransformVec4(0.0f, 0.0f, 0.0f, 1.0f);
+
+    QueuedQuad q{};
+    q.sortKey = MakeSpriteSortKey(sortingOrder, originW.y, ySort, kInvalidRhiTexture, pickId);
+    q.texture = kInvalidRhiTexture;
+    q.pickId = pickId;
+    q.modulatedColor = color;
+    q.alphaBlend = (color.a < 0.999f);
+    q.isSingleTri = true;
+    q.verts[0] = RhiVertex{wp0.x, wp0.y, wp0.z, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, color.r, color.g, color.b, color.a};
+    q.verts[1] = RhiVertex{wp1.x, wp1.y, wp1.z, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, color.r, color.g, color.b, color.a};
+    q.verts[2] = RhiVertex{wp2.x, wp2.y, wp2.z, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, color.r, color.g, color.b, color.a};
+    q.verts[3] = q.verts[2];
+    items_.push_back(q);
+}
+
+void SpriteBatch2D::SubmitPolygon2D(
+    const FloatMat4& worldMat,
+    const FloatVec2* localPts,
+    std::size_t ptCount,
+    const FloatColor& color,
+    int sortingOrder,
+    bool ySort,
+    std::uint64_t pickId) {
+    if (!localPts || ptCount < 3u) return;
+    if (ptCount == 3u) {
+        SubmitTriangle2D(worldMat, localPts[0], localPts[1], localPts[2], color, sortingOrder, ySort, pickId);
+        return;
+    }
+
+    // Ear-clipping triangulation supporting convex & simple concave polygons
+    std::vector<int> idx(ptCount);
+    for (std::size_t i = 0u; i < ptCount; ++i) idx[i] = static_cast<int>(i);
+
+    double signedArea = 0.0;
+    for (std::size_t i = 0u; i < ptCount; ++i) {
+        const FloatVec2& a = localPts[i];
+        const FloatVec2& b = localPts[(i + 1u) % ptCount];
+        signedArea += static_cast<double>(a.x) * static_cast<double>(b.y) -
+                      static_cast<double>(b.x) * static_cast<double>(a.y);
+    }
+    if (signedArea < 0.0) {
+        std::reverse(idx.begin(), idx.end());
+    }
+
+    auto cross2 = [](const FloatVec2& a, const FloatVec2& b, const FloatVec2& c) noexcept -> float {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    };
+    auto pointInTri = [&](const FloatVec2& p, const FloatVec2& a, const FloatVec2& b, const FloatVec2& c) noexcept -> bool {
+        const float c1 = cross2(a, b, p);
+        const float c2 = cross2(b, c, p);
+        const float c3 = cross2(c, a, p);
+        return (c1 >= -1e-6f && c2 >= -1e-6f && c3 >= -1e-6f);
+    };
+
+    int guard = static_cast<int>(ptCount * ptCount) + 16;
+    while (idx.size() > 3u && guard-- > 0) {
+        bool clipped = false;
+        const std::size_t m = idx.size();
+        for (std::size_t i = 0u; i < m; ++i) {
+            const int iPrev = idx[(i + m - 1u) % m];
+            const int iCur = idx[i];
+            const int iNext = idx[(i + 1u) % m];
+            const FloatVec2& a = localPts[static_cast<std::size_t>(iPrev)];
+            const FloatVec2& b = localPts[static_cast<std::size_t>(iCur)];
+            const FloatVec2& c = localPts[static_cast<std::size_t>(iNext)];
+            if (cross2(a, b, c) <= 1e-6f) continue;
+            bool inside = false;
+            for (std::size_t j = 0u; j < m; ++j) {
+                const int k = idx[j];
+                if (k == iPrev || k == iCur || k == iNext) continue;
+                if (pointInTri(localPts[static_cast<std::size_t>(k)], a, b, c)) {
+                    inside = true;
+                    break;
+                }
+            }
+            if (inside) continue;
+            SubmitTriangle2D(worldMat, a, b, c, color, sortingOrder, ySort, pickId);
+            idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(i));
+            clipped = true;
+            break;
+        }
+        if (!clipped) break;
+    }
+    if (idx.size() == 3u) {
+        SubmitTriangle2D(
+            worldMat,
+            localPts[static_cast<std::size_t>(idx[0])],
+            localPts[static_cast<std::size_t>(idx[1])],
+            localPts[static_cast<std::size_t>(idx[2])],
+            color, sortingOrder, ySort, pickId);
+    } else if (idx.size() > 3u) {
+        for (std::size_t i = 1u; i + 1u < idx.size(); ++i) {
+            SubmitTriangle2D(
+                worldMat,
+                localPts[static_cast<std::size_t>(idx[0])],
+                localPts[static_cast<std::size_t>(idx[i])],
+                localPts[static_cast<std::size_t>(idx[i + 1u])],
+                color, sortingOrder, ySort, pickId);
+        }
+    }
+}
+
 std::uint32_t SpriteBatch2D::Flush(
     LightRhiTarget& target,
     const FloatMat4& viewProj,
@@ -203,23 +318,32 @@ std::uint32_t SpriteBatch2D::Flush(
         }
 
         const std::size_t quadCount = j - i;
-        batchVertices_.resize(quadCount * 4u);
-        batchIndices_.resize(quadCount * 6u);
+        batchVertices_.clear();
+        batchIndices_.clear();
+        batchVertices_.reserve(quadCount * 4u);
+        batchIndices_.reserve(quadCount * 6u);
         for (std::size_t q = 0u; q < quadCount; ++q) {
             const QueuedQuad& src = items_[i + q];
-            const auto baseV = static_cast<std::uint32_t>(q * 4u);
-            batchVertices_[baseV + 0u] = src.verts[0];
-            batchVertices_[baseV + 1u] = src.verts[1];
-            batchVertices_[baseV + 2u] = src.verts[2];
-            batchVertices_[baseV + 3u] = src.verts[3];
-
-            const std::size_t baseI = q * 6u;
-            batchIndices_[baseI + 0u] = baseV + 0u;
-            batchIndices_[baseI + 1u] = baseV + 1u;
-            batchIndices_[baseI + 2u] = baseV + 2u;
-            batchIndices_[baseI + 3u] = baseV + 0u;
-            batchIndices_[baseI + 4u] = baseV + 2u;
-            batchIndices_[baseI + 5u] = baseV + 3u;
+            const auto baseV = static_cast<std::uint32_t>(batchVertices_.size());
+            if (src.isSingleTri) {
+                batchVertices_.push_back(src.verts[0]);
+                batchVertices_.push_back(src.verts[1]);
+                batchVertices_.push_back(src.verts[2]);
+                batchIndices_.push_back(baseV + 0u);
+                batchIndices_.push_back(baseV + 1u);
+                batchIndices_.push_back(baseV + 2u);
+            } else {
+                batchVertices_.push_back(src.verts[0]);
+                batchVertices_.push_back(src.verts[1]);
+                batchVertices_.push_back(src.verts[2]);
+                batchVertices_.push_back(src.verts[3]);
+                batchIndices_.push_back(baseV + 0u);
+                batchIndices_.push_back(baseV + 1u);
+                batchIndices_.push_back(baseV + 2u);
+                batchIndices_.push_back(baseV + 0u);
+                batchIndices_.push_back(baseV + 2u);
+                batchIndices_.push_back(baseV + 3u);
+            }
         }
 
         RhiMaterial mat{};
@@ -238,6 +362,7 @@ std::uint32_t SpriteBatch2D::Flush(
         mat.unlit = true;
         mat.doubleSided = true;
         mat.alphaBlend = head.alphaBlend;
+        mat.dynamicGeometry = true;
 
         target.DrawIndexedTriangles(
             batchVertices_.data(),

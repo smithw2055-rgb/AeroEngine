@@ -73,16 +73,32 @@ struct BitReader {
     const std::uint8_t* data = nullptr;
     std::size_t size = 0;
     std::size_t bytePos = 0;
-    std::uint32_t bitBuf = 0;
+    std::uint64_t bitBuf = 0;
     int bitCount = 0;
 
-    [[nodiscard]] bool ReadBits(int count, std::uint32_t& out) noexcept {
-        while (bitCount < count) {
-            if (bytePos >= size) return false;
-            bitBuf |= static_cast<std::uint32_t>(data[bytePos++]) << bitCount;
+    void Refill() noexcept {
+        if (bitCount <= 32 && bytePos + 4u <= size) {
+            const std::uint64_t b0 = data[bytePos];
+            const std::uint64_t b1 = data[bytePos + 1u];
+            const std::uint64_t b2 = data[bytePos + 2u];
+            const std::uint64_t b3 = data[bytePos + 3u];
+            bitBuf |= (b0 | (b1 << 8) | (b2 << 16) | (b3 << 24)) << bitCount;
+            bytePos += 4u;
+            bitCount += 32;
+        }
+        while (bitCount <= 56 && bytePos < size) {
+            bitBuf |= static_cast<std::uint64_t>(data[bytePos++]) << bitCount;
             bitCount += 8;
         }
-        out = bitBuf & ((count == 32) ? 0xFFFFFFFFu : ((1u << count) - 1u));
+    }
+
+    [[nodiscard]] bool ReadBits(int count, std::uint32_t& out) noexcept {
+        if (bitCount < count) {
+            Refill();
+            if (bitCount < count) return false;
+        }
+        out = static_cast<std::uint32_t>(
+            bitBuf & ((count == 32) ? 0xFFFFFFFFull : ((1ull << count) - 1ull)));
         bitBuf >>= count;
         bitCount -= count;
         return true;
@@ -109,13 +125,17 @@ struct BitReader {
 
 struct HuffmanTree {
     static constexpr int kMaxBits = 15;
+    static constexpr int kFastBits = 9;
+    static constexpr std::uint32_t kFastMask = (1u << kFastBits) - 1u;
     std::array<int, kMaxBits + 1> count{};
     std::array<int, kMaxBits + 1> firstCode{};
     std::array<int, kMaxBits + 1> firstSymbol{};
     std::vector<std::uint16_t> symbols;
+    std::array<std::uint32_t, 1u << kFastBits> fastTable{};
 
     bool Build(const std::uint8_t* lengths, std::size_t numSymbols) {
         count.fill(0);
+        fastTable.fill(0u);
         for (std::size_t i = 0; i < numSymbols; ++i) {
             if (lengths[i] > kMaxBits) return false;
             if (lengths[i] > 0u) ++count[lengths[i]];
@@ -138,10 +158,48 @@ struct HuffmanTree {
                 symbols[static_cast<std::size_t>(offsets[len]++)] = static_cast<std::uint16_t>(i);
             }
         }
+
+        for (int bits = 1; bits <= kFastBits; ++bits) {
+            const int cnt = count[bits];
+            if (cnt <= 0) continue;
+            int c = firstCode[bits];
+            const int baseIdx = firstSymbol[bits];
+            const std::uint32_t step = 1u << bits;
+            for (int j = 0; j < cnt; ++j, ++c) {
+                std::uint32_t rev = 0u;
+                for (int b = 0; b < bits; ++b) {
+                    if (((c >> (bits - 1 - b)) & 1) != 0) {
+                        rev |= (1u << b);
+                    }
+                }
+                const std::uint32_t entry =
+                    (static_cast<std::uint32_t>(bits) << 16u) |
+                    static_cast<std::uint32_t>(symbols[static_cast<std::size_t>(baseIdx + j)]);
+                for (std::uint32_t k = rev; k < (1u << kFastBits); k += step) {
+                    fastTable[k] = entry;
+                }
+            }
+        }
         return true;
     }
 
     [[nodiscard]] bool Decode(BitReader& br, std::uint16_t& outSym) const noexcept {
+        if (br.bitCount < kFastBits) {
+            br.Refill();
+        }
+        if (br.bitCount > 0) {
+            const std::uint32_t entry = fastTable[br.bitBuf & kFastMask];
+            if (entry != 0u) {
+                const int len = static_cast<int>(entry >> 16u);
+                if (len <= br.bitCount) {
+                    outSym = static_cast<std::uint16_t>(entry & 0xFFFFu);
+                    br.bitBuf >>= len;
+                    br.bitCount -= len;
+                    return true;
+                }
+            }
+        }
+
         int code = 0;
         for (int bits = 1; bits <= kMaxBits; ++bits) {
             std::uint32_t bit = 0;
@@ -157,7 +215,11 @@ struct HuffmanTree {
     }
 };
 
-bool InflateZlib(const std::uint8_t* src, std::size_t srcSize, std::vector<std::uint8_t>& out) {
+bool InflateZlib(
+    const std::uint8_t* src,
+    std::size_t srcSize,
+    std::vector<std::uint8_t>& out,
+    std::size_t expectedOutBytes = 0u) {
     if (!src || srcSize < 6u) return false;
     const std::uint8_t cmf = src[0];
     const std::uint8_t flg = src[1];
@@ -167,6 +229,9 @@ bool InflateZlib(const std::uint8_t* src, std::size_t srcSize, std::vector<std::
 
     BitReader br{src + 2u, srcSize - 2u, 0, 0, 0};
     out.clear();
+    if (expectedOutBytes > 0u) {
+        out.reserve(expectedOutBytes);
+    }
 
     static constexpr int kLenBase[29] = {
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
@@ -198,7 +263,10 @@ bool InflateZlib(const std::uint8_t* src, std::size_t srcSize, std::vector<std::
             const std::uint16_t len = ReadLe16(b);
             const std::uint16_t nlen = ReadLe16(b + 2);
             if (static_cast<std::uint16_t>(~len) != nlen) return false;
-            out.reserve(out.size() + len);
+            const std::size_t needOut = out.size() + len;
+            if (needOut > out.capacity()) {
+                out.reserve(std::max(out.capacity() * 2u, needOut));
+            }
             for (std::uint16_t i = 0; i < len; ++i) {
                 std::uint8_t byteVal = 0;
                 if (!br.ReadAlignedByte(byteVal)) return false;
@@ -293,10 +361,22 @@ bool InflateZlib(const std::uint8_t* src, std::size_t srcSize, std::vector<std::
                     const std::size_t dist = static_cast<std::size_t>(kDistBase[distSym]) + static_cast<std::size_t>(distExtra);
                     if (dist == 0u || dist > out.size()) return false;
 
-                    out.reserve(out.size() + matchLen);
-                    for (std::size_t k = 0; k < matchLen; ++k) {
-                        const std::uint8_t bVal = out[out.size() - dist];
-                        out.push_back(bVal);
+                    const std::size_t prevSize = out.size();
+                    const std::size_t newSize = prevSize + matchLen;
+                    if (newSize > out.capacity()) {
+                        out.reserve(std::max(out.capacity() * 2u, newSize));
+                    }
+                    out.resize(newSize);
+                    std::uint8_t* dst = out.data() + prevSize;
+                    const std::uint8_t* matchSrc = dst - dist;
+                    if (dist >= matchLen) {
+                        std::memcpy(dst, matchSrc, matchLen);
+                    } else if (dist == 1u) {
+                        std::memset(dst, matchSrc[0], matchLen);
+                    } else {
+                        for (std::size_t k = 0; k < matchLen; ++k) {
+                            dst[k] = dst[k - dist];
+                        }
                     }
                 } else {
                     return false;
@@ -329,6 +409,7 @@ bool DecodePng(const std::uint8_t* bytes, std::size_t size, TextureImageData& ou
     std::vector<std::uint8_t> palette;
     std::vector<std::uint8_t> trns;
     std::vector<std::uint8_t> idat;
+    idat.reserve(size);
 
     std::size_t off = 8u;
     while (off + 12u <= size) {
@@ -383,14 +464,15 @@ bool DecodePng(const std::uint8_t* bytes, std::size_t size, TextureImageData& ou
         return false;
     }
 
+    const std::size_t stride = static_cast<std::size_t>(width) * bpp;
+    const std::size_t expectedRawSize = static_cast<std::size_t>(height) * (stride + 1u);
     std::vector<std::uint8_t> raw;
-    if (!InflateZlib(idat.data(), idat.size(), raw)) {
+    if (!InflateZlib(idat.data(), idat.size(), raw, expectedRawSize)) {
         if (outError) *outError = "Failed to inflate PNG IDAT zlib stream";
         return false;
     }
 
-    const std::size_t stride = static_cast<std::size_t>(width) * bpp;
-    if (raw.size() < static_cast<std::size_t>(height) * (stride + 1u)) {
+    if (raw.size() < expectedRawSize) {
         if (outError) *outError = "Inflated PNG scanlines shorter than expected";
         return false;
     }
@@ -403,20 +485,25 @@ bool DecodePng(const std::uint8_t* bytes, std::size_t size, TextureImageData& ou
         std::uint8_t* rowOut = recon.data() + static_cast<std::size_t>(y) * stride;
         const std::uint8_t* prevRow = (y > 0u) ? (recon.data() + static_cast<std::size_t>(y - 1u) * stride) : nullptr;
 
+        if (filter == 0u) {
+            std::memcpy(rowOut, rowIn, stride);
+            continue;
+        }
+        if (filter > 4u) {
+            if (outError) *outError = "Invalid PNG scanline filter";
+            return false;
+        }
         for (std::size_t x = 0; x < stride; ++x) {
             const int left = (x >= bpp) ? static_cast<int>(rowOut[x - bpp]) : 0;
             const int up = prevRow ? static_cast<int>(prevRow[x]) : 0;
             const int upLeft = (prevRow && x >= bpp) ? static_cast<int>(prevRow[x - bpp]) : 0;
             int val = static_cast<int>(rowIn[x]);
             switch (filter) {
-                case 0u: break;
                 case 1u: val = (val + left) & 0xFF; break;
                 case 2u: val = (val + up) & 0xFF; break;
                 case 3u: val = (val + ((left + up) >> 1)) & 0xFF; break;
                 case 4u: val = (val + static_cast<int>(PaethPredictor(left, up, upLeft))) & 0xFF; break;
-                default:
-                    if (outError) *outError = "Invalid PNG scanline filter";
-                    return false;
+                default: break;
             }
             rowOut[x] = static_cast<std::uint8_t>(val);
         }
@@ -424,6 +511,10 @@ bool DecodePng(const std::uint8_t* bytes, std::size_t size, TextureImageData& ou
 
     out.width = width;
     out.height = height;
+    if (colorType == 6u) {
+        out.rgba = std::move(recon);
+        return true;
+    }
     out.rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u);
 
     for (std::uint32_t y = 0; y < height; ++y) {
@@ -999,6 +1090,14 @@ const TextureAtlasSlice* TextureImportMetadata::FindSlice(std::string_view slice
     return nullptr;
 }
 
+const TileImportMetadata* TextureImportMetadata::FindTile(int tileId) const noexcept {
+    if (tileId <= 0) return nullptr;
+    for (const auto& t : tiles) {
+        if (t.tileId == tileId) return &t;
+    }
+    return nullptr;
+}
+
 bool TextureLoader::ParseImportMetadata(std::string_view text, TextureImportMetadata& outMeta) {
     outMeta = TextureImportMetadata{};
     bool sawAny = false;
@@ -1024,6 +1123,83 @@ bool TextureLoader::ParseImportMetadata(std::string_view text, TextureImportMeta
             if (!ns.empty() && ParseImportTuple4Floats(ns, outMeta.nineSliceBordersPx)) {
                 outMeta.hasNineSlice = true;
             }
+            continue;
+        }
+        if (line.rfind("@aero-tileset", 0) == 0) {
+            sawAny = true;
+            const std::string cs = ExtractImportAttr(line, "cols");
+            const std::string rs = ExtractImportAttr(line, "rows");
+            if (!cs.empty()) outMeta.gridCols = std::max(0, std::atoi(cs.c_str()));
+            if (!rs.empty()) outMeta.gridRows = std::max(0, std::atoi(rs.c_str()));
+            continue;
+        }
+        if (line.rfind("@tile ", 0) == 0 || line.rfind("tile ", 0) == 0) {
+            sawAny = true;
+            TileImportMetadata tm{};
+            const std::string idStr = ExtractImportAttr(line, "id");
+            tm.tileId = idStr.empty() ? 0 : std::atoi(idStr.c_str());
+            if (tm.tileId <= 0) continue;
+            tm.name = ExtractImportAttr(line, "name");
+            const std::string colStr = ExtractImportAttr(line, "col");
+            if (colStr == "none") tm.collisionKind = TileCollisionKind::None;
+            else if (colStr == "full") tm.collisionKind = TileCollisionKind::FullRect;
+            else if (colStr == "custom") tm.collisionKind = TileCollisionKind::CustomRect;
+            else if (colStr == "slope_l") tm.collisionKind = TileCollisionKind::SlopeLeft;
+            else if (colStr == "slope_r") tm.collisionKind = TileCollisionKind::SlopeRight;
+            else if (colStr == "poly") tm.collisionKind = TileCollisionKind::Polygon;
+            else tm.collisionKind = TileCollisionKind::Inherit;
+
+            const std::string boxStr = ExtractImportAttr(line, "box");
+            if (!boxStr.empty()) {
+                (void)ParseImportTuple4Floats(boxStr, tm.colBox);
+            }
+            const std::string polyStr = ExtractImportAttr(line, "poly");
+            if (!polyStr.empty()) {
+                std::size_t pPos = 0u;
+                while (pPos <= polyStr.size()) {
+                    const std::size_t cm = polyStr.find(',', pPos);
+                    const std::string tok(cm == std::string_view::npos ? polyStr.substr(pPos) : polyStr.substr(pPos, cm - pPos));
+                    char* ep = nullptr;
+                    const float val = std::strtof(tok.c_str(), &ep);
+                    if (ep != tok.c_str() && std::isfinite(val)) {
+                        tm.colPolygon.push_back(std::clamp(val, 0.0f, 1.0f));
+                    }
+                    if (cm == std::string_view::npos) break;
+                    pPos = cm + 1u;
+                }
+            }
+            auto attrBool = [&](std::string_view key, bool defV) {
+                const std::string av = ExtractImportAttr(line, key);
+                if (av.empty()) return defV;
+                return (av == "1" || av == "true" || av == "True");
+            };
+            tm.oneWay = attrBool("oneway", false);
+            if (const std::string clStr = ExtractImportAttr(line, "clayer"); !clStr.empty()) {
+                tm.collisionLayer = static_cast<std::uint32_t>(std::max(0L, std::atol(clStr.c_str())));
+            }
+            tm.walkable = attrBool("walk", true);
+            tm.buildable = attrBool("build", true);
+            tm.blocksVision = attrBool("vis", false);
+            tm.hazard = attrBool("haz", false);
+            tm.liquid = attrBool("liq", false);
+            tm.ramp = attrBool("ramp", false);
+            if (const std::string costStr = ExtractImportAttr(line, "cost"); !costStr.empty()) {
+                char* ep = nullptr;
+                const float cv = std::strtof(costStr.c_str(), &ep);
+                if (ep != costStr.c_str() && std::isfinite(cv) && cv >= 0.0f) tm.moveCost = cv;
+            }
+            tm.terrainTag = ExtractImportAttr(line, "tag");
+            if (const std::string tsStr = ExtractImportAttr(line, "tset"); !tsStr.empty()) {
+                tm.terrainSet = std::max(0, std::atoi(tsStr.c_str()));
+            }
+            if (const std::string bStr = ExtractImportAttr(line, "bits"); !bStr.empty()) {
+                tm.bitmask = std::max(0, std::atoi(bStr.c_str()));
+            }
+            bool replaced = false;
+            for (auto& ex : outMeta.tiles) {
+                if (ex.tileId == tm.tileId) { ex = tm; replaced = true; break; }
+            }
+            if (!replaced) outMeta.tiles.push_back(std::move(tm));
             continue;
         }
         if (line.rfind("@slice ", 0) == 0 || line.rfind("slice ", 0) == 0) {
@@ -1082,10 +1258,14 @@ bool TextureLoader::ParseImportMetadata(std::string_view text, TextureImportMeta
                 if (ep != tmp.c_str() && std::isfinite(f) && f > 0.0f) {
                     outMeta.pixelsPerUnit = f;
                 }
-            } else if (k == "tex_w") {
+            } else if (k == "tex_w" || k == "texW") {
                 outMeta.texW = std::max(0, std::atoi(std::string(v).c_str()));
-            } else if (k == "tex_h") {
+            } else if (k == "tex_h" || k == "texH") {
                 outMeta.texH = std::max(0, std::atoi(std::string(v).c_str()));
+            } else if (k == "gridCols" || k == "grid_cols") {
+                outMeta.gridCols = std::clamp(std::atoi(std::string(v).c_str()), 1, 256);
+            } else if (k == "gridRows" || k == "grid_rows") {
+                outMeta.gridRows = std::clamp(std::atoi(std::string(v).c_str()), 1, 256);
             } else if (k == "nine_slice" || k == "nineSlice" || k == "nine_slice_borders" ||
                        k == "nineSliceBorders" || k == "borders") {
                 if (ParseImportTuple4Floats(v, outMeta.nineSliceBordersPx)) {

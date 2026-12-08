@@ -1677,7 +1677,7 @@ bool LightRhiTarget::TryInitD3D11Target(void* externalDevice, void* externalImme
     // Upload any pre-existing CPU texture records
     for (auto& [h, rec] : textures_) {
         (void)h;
-        UploadD3D11TextureRecord(rec);
+        if (!rec.rgba.empty()) UploadD3D11TextureRecord(rec, rec.rgba.data());
     }
 
     initGuard.Restore(st->ctx);
@@ -1698,10 +1698,10 @@ void LightRhiTarget::DestroyD3D11Target() noexcept {
 #endif
 }
 
-void LightRhiTarget::UploadD3D11TextureRecord(CpuTextureRecord& rec) {
+void LightRhiTarget::UploadD3D11TextureRecord(CpuTextureRecord& rec, const std::uint8_t* rgbaPixels) {
 #ifdef _WIN32
     DestroyD3D11TextureRecord(rec);
-    if (!d3d11_ || !d3d11_->device || rec.width == 0u || rec.height == 0u || rec.rgba.empty()) {
+    if (!d3d11_ || !d3d11_->device || rec.width == 0u || rec.height == 0u || !rgbaPixels) {
         return;
     }
     D3D11_TEXTURE2D_DESC td{};
@@ -1714,7 +1714,7 @@ void LightRhiTarget::UploadD3D11TextureRecord(CpuTextureRecord& rec) {
     td.Usage = D3D11_USAGE_DEFAULT;
     td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
     D3D11_SUBRESOURCE_DATA sub{};
-    sub.pSysMem = rec.rgba.data();
+    sub.pSysMem = rgbaPixels;
     sub.SysMemPitch = rec.width * 4u;
     ID3D11Texture2D* tex = nullptr;
     ID3D11ShaderResourceView* srv = nullptr;
@@ -1728,6 +1728,7 @@ void LightRhiTarget::UploadD3D11TextureRecord(CpuTextureRecord& rec) {
     }
 #else
     (void)rec;
+    (void)rgbaPixels;
 #endif
 }
 
@@ -2207,20 +2208,22 @@ void LightRhiTarget::DrawD3D11IndexedTriangles(
     const std::uintptr_t vPtr = reinterpret_cast<std::uintptr_t>(vertices);
     const std::uintptr_t iPtr = reinterpret_cast<std::uintptr_t>(indices);
     const float checksum = vertices[0].px + vertices[vertexCount - 1u].pz * 13.0f + static_cast<float>(indices[0]);
-    for (const auto& cm : d3d11_->meshCache) {
-        if (cm.verticesPtr == vPtr && cm.vertexCount == vertexCount &&
-            cm.indicesPtr == iPtr && cm.indexCount == indexCount &&
-            cm.checksum == checksum) {
-            vb = cm.vb;
-            ib = cm.ib;
-            break;
+    if (!material.dynamicGeometry) {
+        for (const auto& cm : d3d11_->meshCache) {
+            if (cm.verticesPtr == vPtr && cm.vertexCount == vertexCount &&
+                cm.indicesPtr == iPtr && cm.indexCount == indexCount &&
+                cm.checksum == checksum) {
+                vb = cm.vb;
+                ib = cm.ib;
+                break;
+            }
         }
     }
 
     if (!vb || !ib) {
         const std::size_t vBytes = vertexCount * sizeof(RhiVertex);
         const std::size_t iBytes = indexCount * sizeof(std::uint32_t);
-        if (d3d11_->meshCache.size() < 256u) {
+        if (!material.dynamicGeometry && d3d11_->meshCache.size() < 256u) {
             D3D11_BUFFER_DESC vbd{};
             vbd.ByteWidth = static_cast<UINT>(vBytes);
             vbd.Usage = D3D11_USAGE_IMMUTABLE;

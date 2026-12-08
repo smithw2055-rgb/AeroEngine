@@ -169,14 +169,19 @@ public:
     // Contiguous Component Pools
     SparseSetPool<FloatTransform3D> transforms;
     SparseSetPool<CameraComponent> cameras;
-    SparseSetPool<SpriteRenderer2D> sprites2D;
+    SparseSetPool<Sprite2DData> sprites2D;
+    SparseSetPool<AnimatedSprite2DData> animatedSprites2D;
+    SparseSetPool<AnimationPlayerData> animationPlayers;
+    SparseSetPool<AnimationTreeData> animationTrees;
     SparseSetPool<Tilemap2D> tilemaps2D;
+    SparseSetPool<TilemapGrid> tilemapGrids;
+    SparseSetPool<TilemapLayerComponent> tilemapLayers;
     SparseSetPool<MeshRenderer3D> meshes3D;
     SparseSetPool<DirectionalLight3D> dirLights3D;
     SparseSetPool<PointLight3D> pointLights3D;
     SparseSetPool<SpotLight3D> spotLights3D;
     SparseSetPool<WorldEnvironment> environments;
-    SparseSetPool<Collider2DData> colliders2D;
+    SparseSetPool<Collision2DData> collisions2D;
     SparseSetPool<Collider3DData> colliders3D;
     SparseSetPool<RigidBody2DData> rigidBodies2D;
     SparseSetPool<RigidBody3DData> rigidBodies3D;
@@ -185,6 +190,8 @@ public:
     SparseSetPool<SequencerPlayerData> sequencers;
     SparseSetPool<UiDocumentMountData> uiMounts;
     SparseSetPool<MotionSceneData> motionScenes;
+    SparseSetPool<Animator2DData> animators2D;
+    SparseSetPool<Socket2DData> sockets2D;
     SparseSetPool<CharacterBody2DData> characterBodies2D;
     SparseSetPool<PointLight2DData> pointLights2D;
     SparseSetPool<ParticleEmitter2DData> particleEmitters2D;

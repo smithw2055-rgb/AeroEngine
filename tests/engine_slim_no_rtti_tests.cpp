@@ -1,6 +1,7 @@
 #include "aero_engine/assets/GltfLoader.hpp"
 #include "aero_engine/assets/MaterialAsset.hpp"
 #include "aero_engine/assets/TextureLoader.hpp"
+#include "aero_engine/assets/TileSetAsset.hpp"
 #include "aero_engine/ecs/ComponentRegistry.hpp"
 #include "aero_engine/ecs/SparseSetWorld.hpp"
 #include "aero_engine/render/WorldRenderer.hpp"
@@ -1803,13 +1804,18 @@ void TestM2Scene2DImportSlicesAndPlayerMainVfs() {
     CHECK(hasField("CameraComponent", "LimitMin"));
     CHECK(hasField("CameraComponent", "LimitMax"));
     CHECK(hasField("CameraComponent", "Trauma"));
-    CHECK(hasField("SpriteRenderer2D", "SliceName"));
-    CHECK(hasField("SpriteRenderer2D", "PixelSnap"));
-    CHECK(hasField("SpriteRenderer2D", "NineSliceBorders"));
+    CHECK(hasField("Sprite2D", "SliceName"));
+    CHECK(hasField("Sprite2D", "PixelSnap"));
+    CHECK(hasField("Sprite2D", "NineSliceBorders"));
+    CHECK(hasField("AnimatedSprite2D", "SpriteFramesSpec"));
+    CHECK(hasField("AnimationPlayer", "AnimationsSpec"));
+    CHECK(hasField("AnimationTree", "AnimPlayerPath"));
     CHECK(hasField("Tilemap2D", "TilesetCols"));
     CHECK(hasField("Tilemap2D", "TilesetRows"));
     CHECK(hasField("Tilemap2D", "CollisionLayer"));
-    CHECK(hasField("Collider2D", "LayerMask"));
+    CHECK(hasField("Collision2D", "LayerMask"));
+    CHECK(hasField("Collision2D", "Disabled"));
+    CHECK(hasField("Socket2D", "SocketName"));
     CHECK(hasField("RigidBody2D", "LinearDamping"));
     CHECK(hasField("RigidBody2D", "Restitution"));
     CHECK(hasField("RigidBody2D", "Friction"));
@@ -1869,7 +1875,7 @@ void TestM2Scene2DImportSlicesAndPlayerMainVfs() {
         CHECK(re->sprite2D->pixelSnap == true);
         CHECK(std::fabs(re->sprite2D->nineSliceBorders.x - 0.25f) < 1e-3f);
         CHECK(re->tilemap2D.has_value() && re->tilemap2D->tilesetCols == 4 && re->tilemap2D->collisionLayer == 8u);
-        CHECK(re->collider2D.has_value() && re->collider2D->layerMask == 16u);
+        CHECK(re->collision2D.has_value() && re->collision2D->layerMask == 16u);
         CHECK(re->rigidBody2D.has_value() && std::fabs(re->rigidBody2D->linearDamping - 0.45f) < 1e-3f);
         CHECK(std::fabs(re->rigidBody2D->restitution - 0.25f) < 1e-3f);
         CHECK(std::fabs(re->rigidBody2D->friction - 0.65f) < 1e-3f);
@@ -2218,6 +2224,331 @@ void TestW13DComponentsV2ParticlesGizmosAndGltfImportScale() {
     std::filesystem::remove_all(tmpGltfDir, ec);
 }
 
+void TestTilemapGridAndTilemapLayerArchitecture() {
+    using namespace aero_engine;
+    SceneDocument doc;
+    doc.SetSceneName("GridLayerTest");
+    EntityRecord& gridEnt = doc.CreateEntity("WorldGrid", 0u, 1u);
+    gridEnt.localTransform.position = {2.0f, 3.0f, 0.0f};
+    CHECK(SceneDocument::AddComponentByName(gridEnt, "TilemapGrid"));
+    CHECK(SceneDocument::SetEntityProperty(gridEnt, "TilemapGrid/Width", ScenePropertyValue(static_cast<std::int64_t>(6))));
+    CHECK(SceneDocument::SetEntityProperty(gridEnt, "TilemapGrid/Height", ScenePropertyValue(static_cast<std::int64_t>(3))));
+    CHECK(SceneDocument::SetEntityProperty(gridEnt, "TilemapGrid/TileSize", ScenePropertyValue(1.5)));
+
+    EntityRecord& bgLayer = doc.CreateEntity("BgDecor", 1u, 2u);
+    CHECK(SceneDocument::AddComponentByName(bgLayer, "TilemapLayer"));
+    CHECK(SceneDocument::SetEntityProperty(bgLayer, "TilemapLayer/LayerKind", ScenePropertyValue(std::string("Visual"))));
+    CHECK(SceneDocument::SetEntityProperty(bgLayer, "TilemapLayer/SortingOrder", ScenePropertyValue(static_cast<std::int64_t>(-10))));
+    CHECK(SceneDocument::SetEntityProperty(bgLayer, "TilemapLayer/CollisionEnabled", ScenePropertyValue(false)));
+
+    EntityRecord& colLayer = doc.CreateEntity("TerrainCol", 1u, 3u);
+    CHECK(SceneDocument::AddComponentByName(colLayer, "TilemapLayer"));
+    CHECK(SceneDocument::SetEntityProperty(colLayer, "TilemapLayer/LayerKind", ScenePropertyValue(std::string("Collision"))));
+    CHECK(SceneDocument::SetEntityProperty(colLayer, "TilemapLayer/AutoTile", ScenePropertyValue(true)));
+    CHECK(SceneDocument::SetEntityProperty(colLayer, "TilemapLayer/CollisionEnabled", ScenePropertyValue(true)));
+    CHECK(SceneDocument::SetEntityProperty(colLayer, "TilemapLayer/Cells", ScenePropertyValue(std::string("1,1,1,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0"))));
+
+    EntityRecord& oneWayLayer = doc.CreateEntity("BridgeOneWay", 1u, 4u);
+    CHECK(SceneDocument::AddComponentByName(oneWayLayer, "TilemapLayer"));
+    CHECK(SceneDocument::SetEntityProperty(oneWayLayer, "TilemapLayer/LayerKind", ScenePropertyValue(std::string("OneWayPlatform"))));
+    CHECK(SceneDocument::SetEntityProperty(oneWayLayer, "TilemapLayer/OneWayPlatform", ScenePropertyValue(true)));
+    CHECK(SceneDocument::SetEntityProperty(oneWayLayer, "TilemapLayer/Cells", ScenePropertyValue(std::string("1,1,1,0,0,0"))));
+
+    // Re-fetch pointers after CreateEntity calls (std::vector reallocation invalidates earlier EntityRecord& refs).
+    const auto* curGrid = doc.FindEntity(1u);
+    const auto* curCol = doc.FindEntity(3u);
+    CHECK(curGrid != nullptr && curCol != nullptr && curCol->tilemapLayer.has_value());
+
+    // Verify greedy merged collider strips & 4-bit autotile mask
+    std::vector<TileColliderStrip2D> strips;
+    curCol->tilemapLayer->BakeMergedColliderStrips(3u, 6, 3, 1.5f, curGrid->localTransform, strips);
+    CHECK(strips.size() == 2u); // 2x2 solid block + 1x1 block merged cleanly
+    CHECK(curCol->tilemapLayer->Compute4BitNeighborMask(6, 3, 0, 0) == (1 | 2));
+
+    // Verify .ascene v2 round-trip + SparseSetWorld sync
+    const std::string v2 = doc.SerializeToText();
+    CHECK(v2.find("card.add=\"TilemapGrid\"") != std::string::npos);
+    CHECK(v2.find("card.add=\"TilemapLayer\"") != std::string::npos);
+    CHECK(v2.find("blob.TilemapLayer.Cells=") != std::string::npos);
+
+    SceneDocument reloaded;
+    std::string err;
+    CHECK(reloaded.ParseFromText(v2, &err));
+    const auto* rGrid = reloaded.FindEntity(1u);
+    const auto* rCol = reloaded.FindEntity(3u);
+    const auto* rOw = reloaded.FindEntity(4u);
+    CHECK(rGrid && rGrid->tilemapGrid.has_value() && rGrid->tilemapGrid->width == 6);
+    CHECK(rCol && rCol->tilemapLayer.has_value() && rCol->parentId == 1u && rCol->tilemapLayer->autoTileEnabled);
+    CHECK(rOw && rOw->tilemapLayer.has_value() && rOw->tilemapLayer->oneWayPlatform && rOw->tilemapLayer->layerKind == 2);
+
+    ecs::SparseSetWorld world;
+    world.BuildFromSceneDocument(reloaded);
+    CHECK(world.tilemapGrids.Size() == 1u);
+    CHECK(world.tilemapLayers.Size() == 3u);
+
+    const auto& registry = ecs::ComponentRegistry::Global();
+    CHECK(registry.FindByName("TilemapGrid") != nullptr);
+    CHECK(registry.FindByName("TilemapLayer") != nullptr);
+}
+
+void TestTileSetAssetSparseChunksMultiGridAndDerivedLayers() {
+    using namespace aero_engine;
+
+    // 1. TileSetAsset roundtrip + RuleTile + Peering + Animations + Doodads
+    TileSetAsset ts;
+    ts.name = "BadlandsPro";
+    ts.tilePxW = 64;
+    ts.tilePxH = 64;
+    TileSetSource src0{};
+    src0.id = 0;
+    src0.path = "textures/terrain/ground.png";
+    src0.cols = 8;
+    src0.rows = 8;
+    src0.tileW = 64;
+    src0.tileH = 64;
+    src0.nearestFilter = true;
+    ts.sources.push_back(src0);
+
+    TileSetTerrainSet tset{};
+    tset.id = 1;
+    tset.name = "GroundSet";
+    tset.mode = TileSetTerrainMode::ElevationCliff;
+    TileSetTerrainEntry te{};
+    te.id = 1;
+    te.name = "HighPlateau";
+    te.baseTileId = 10;
+    te.cliffTileId = 12;
+    te.elevation = 1;
+    tset.terrains.push_back(te);
+    ts.terrainSets.push_back(tset);
+
+    TileSetRuleEntry rule{};
+    rule.id = 100;
+    rule.terrainSetId = 1;
+    rule.terrainId = 1;
+    rule.priority = 10;
+    rule.outputTileId = 15;
+    rule.allowRotate90 = true;
+    rule.minElevation = 0;
+    rule.maxElevation = 3;
+    // Center=1, North=-1 (edge rule rotatable 90 deg)
+    rule.match3x3 = {0, -1, 0, 0, 1, 0, 0, 0, 0};
+    ts.rules.push_back(rule);
+
+    TileSetTileDef& solidTile = ts.EnsureTile(5);
+    solidTile.sourceId = 0;
+    solidTile.collisionKind = TileSetCollisionKind::FullRect;
+    solidTile.walkable = false;
+    solidTile.buildable = false;
+    solidTile.blocksVision = true;
+    solidTile.moveCost = 999.0f;
+    solidTile.customData.emplace_back("surface", "cliff_rock");
+
+    TileSetAnimDef anim{};
+    anim.tileId = 20;
+    anim.fps = 4.0f;
+    anim.frames = {20, 21, 22};
+    ts.animations.push_back(anim);
+
+    TileSetDoodadDef doodad{};
+    doodad.id = 1001;
+    doodad.name = "DesertCactus";
+    doodad.prefabPath = "prefabs/cactus.ascene";
+    doodad.footprintW = 2;
+    doodad.footprintH = 2;
+    ts.doodads.push_back(doodad);
+
+    const std::string tsText = ts.SerializeToText();
+    TileSetAsset parsedTs;
+    std::string tsErr;
+    CHECK(parsedTs.ParseFromText(tsText, &tsErr));
+    CHECK(parsedTs.sources.size() == 1u && parsedTs.sources[0].nearestFilter);
+    CHECK(parsedTs.terrainSets.size() == 1u && parsedTs.terrainSets[0].mode == TileSetTerrainMode::ElevationCliff);
+    CHECK(parsedTs.rules.size() == 1u && parsedTs.rules[0].allowRotate90);
+    CHECK(parsedTs.FindTile(5) != nullptr && !parsedTs.FindTile(5)->walkable && parsedTs.FindTile(5)->blocksVision);
+    CHECK(parsedTs.ResolveAnimatedTileId(20, 0.30) == 21);
+    CHECK(parsedTs.FindDoodad(1001) != nullptr && parsedTs.FindDoodad(1001)->footprintW == 2);
+
+    // RuleTile rotation match (East neighbor empty matches North=-1 rotated 90 deg CW -> rot90=1)
+    const std::array<int, 9> nbTerrains{1, 1, 1, 1, 1, -1, 1, 1, 1};
+    const std::array<int, 9> nbElevs{1, 1, 1, 1, 1, 1, 1, 1, 1};
+    const auto solved = parsedTs.SolveTerrainCell(1, 1, nbTerrains, nbElevs, 42u);
+    CHECK(solved.tileId == 15 && solved.rot90 == 1u);
+
+    // 2. Multi-Grid Coordinate Round-Trip (Rectangle, IsometricDiamond, IsometricStaggered, HexPointy, HexFlat)
+    for (int shape = 0; shape <= 4; ++shape) {
+        TilemapGrid mg{};
+        mg.gridShape = shape;
+        mg.cellSizeX = 2.0f;
+        mg.cellSizeY = (shape == 0) ? 1.5f : 1.0f;
+        const std::pair<int, int> testCoords[4] = {{0, 0}, {3, 2}, {-2, 1}, {-4, -3}};
+        for (const auto& [cx, cy] : testCoords) {
+            float lx = 0.0f, ly = 0.0f;
+            mg.CellToLocalXY(cx, cy, lx, ly);
+            int rx = 999, ry = 999;
+            mg.LocalXYToCell(lx, ly, rx, ry);
+            CHECK(rx == cx && ry == cy);
+        }
+    }
+
+    // 3. Sparse 16x16 Chunks with negative coordinates, FlipH/Rot90/Elevation + .ascene roundtrip
+    SceneDocument sdoc;
+    EntityRecord& ge = sdoc.CreateEntity("SparseGrid", 0u, 10u);
+    ge.tilemapGrid = TilemapGrid{};
+    ge.tilemapGrid->gridShape = 1; // IsometricDiamond
+    ge.tilemapGrid->cellSizeX = 2.0f;
+    ge.tilemapGrid->cellSizeY = 1.0f;
+    ge.tilemapGrid->tileSetPath = "tilesets/badlands.atileset";
+
+    EntityRecord& visEnt = sdoc.CreateEntity("VisualTerrain", 10u, 11u);
+    visEnt.tilemapLayer = TilemapLayerComponent{};
+    visEnt.tilemapLayer->layerKind = static_cast<int>(TilemapLayerKind::Visual);
+    visEnt.tilemapLayer->layerMode = static_cast<int>(TileLayerMode::Manual);
+    const std::uint32_t cellFlags = TileCellFlagBits::Pack(true, false, 2u, 2, 0);
+    visEnt.tilemapLayer->SetCell(-20, -5, 5, cellFlags, 8, 8);
+    visEnt.tilemapLayer->SetCell(2, 2, 10, TileCellFlagBits::Pack(false, false, 0u, -3, 0), 8, 8);
+
+    CHECK(visEnt.tilemapLayer->GetCell(-20, -5, 8, 8) == 5);
+    CHECK(TileCellFlagBits::FlipH(visEnt.tilemapLayer->GetCellFlags(-20, -5)));
+    CHECK(TileCellFlagBits::Rot90(visEnt.tilemapLayer->GetCellFlags(-20, -5)) == 2u);
+    CHECK(visEnt.tilemapLayer->GetCellElevation(-20, -5) == 2);
+    CHECK(visEnt.tilemapLayer->GetCellElevation(2, 2) == -3);
+
+    const std::string savedScene = sdoc.SerializeToText();
+    CHECK(savedScene.find("chunk.TilemapLayer=") != std::string::npos);
+    SceneDocument loadedScene;
+    std::string sceneErr;
+    CHECK(loadedScene.ParseFromText(savedScene, &sceneErr));
+    const EntityRecord* reloadedVis = loadedScene.FindEntity(11u);
+    CHECK(reloadedVis && reloadedVis->tilemapLayer.has_value());
+    CHECK(reloadedVis->tilemapLayer->GetCell(-20, -5, 8, 8) == 5);
+    CHECK(reloadedVis->tilemapLayer->GetCellElevation(-20, -5) == 2);
+    CHECK(reloadedVis->tilemapLayer->GetCellElevation(2, 2) == -3);
+
+    // 4. Derived Navigation/Collision Layer + Override Layer composition
+    TilemapLayerComponent derivedNav{};
+    derivedNav.layerKind = static_cast<int>(TilemapLayerKind::Navigation);
+    derivedNav.layerMode = static_cast<int>(TileLayerMode::Derived);
+    derivedNav.DeriveFromVisualLayers(8, 8, {&(*reloadedVis->tilemapLayer)}, &parsedTs);
+    // Tile 5 is non-walkable -> blocked (0), Tile 10 -> walkable (1)
+    CHECK(derivedNav.GetCell(-20, -5, 8, 8) == 0);
+    CHECK(derivedNav.GetCell(2, 2, 8, 8) == 1);
+
+    TilemapLayerComponent overrideNav{};
+    overrideNav.layerKind = static_cast<int>(TilemapLayerKind::Navigation);
+    overrideNav.layerMode = static_cast<int>(TileLayerMode::Override);
+    overrideNav.SetCell(
+        -20, -5, 1, TileCellFlagBits::PackWithNav(false, false, 0u, 0, 0, static_cast<int>(TileNavShape::Tri), false), 8, 8);
+    // Also carve a partial triangle block out of an already walkable cell (2, 2): rawTileId == 2 sets kNavInvert during merge!
+    overrideNav.SetCell(
+        2, 2, 2, TileCellFlagBits::PackWithNav(false, false, 0u, 0, 0, static_cast<int>(TileNavShape::Tri), false), 8, 8);
+    // And custom polygon in cell (3, 3): right-half strip [0.5..1.0] x [0..1]
+    overrideNav.SetCell(
+        3, 3, 1, TileCellFlagBits::PackWithNav(false, false, 0u, 0, 0, static_cast<int>(TileNavShape::CustomPolygon), false), 8, 8);
+    overrideNav.SetCellNavPolygon(3, 3, false, {0.5f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.5f, 1.0f});
+    derivedNav.ApplyOverrideLayer(8, 8, overrideNav);
+
+    CHECK(derivedNav.GetCell(-20, -5, 8, 8) == 1);
+    CHECK(TileCellFlagBits::NavShape(derivedNav.GetCellFlags(-20, -5)) == TileNavShape::Tri);
+    CHECK(derivedNav.IsCellLocalPointWalkable(-20, -5, 8, 8, 0.2f, 0.2f));
+    CHECK(!derivedNav.IsCellLocalPointWalkable(-20, -5, 8, 8, 0.8f, 0.8f));
+    CHECK(derivedNav.IsCellEdgePassable(-20, -5, 8, 8, 0, -1));  // South edge open
+    CHECK(derivedNav.IsCellEdgePassable(-20, -5, 8, 8, -1, 0));  // West edge open
+    CHECK(!derivedNav.IsCellEdgePassable(-20, -5, 8, 8, 1, 0));  // East edge blocked by Tri
+    CHECK(!derivedNav.IsCellEdgePassable(-20, -5, 8, 8, 0, 1));  // North edge blocked by Tri
+
+    // Cell (2, 2) had rawTileId=2 with Tri -> inverted (tri bottom-left blocked, upper-right open)
+    CHECK(derivedNav.GetCell(2, 2, 8, 8) == 1);
+    CHECK(TileCellFlagBits::NavInvert(derivedNav.GetCellFlags(2, 2)));
+    CHECK(!derivedNav.IsCellLocalPointWalkable(2, 2, 8, 8, 0.2f, 0.2f));
+    CHECK(derivedNav.IsCellLocalPointWalkable(2, 2, 8, 8, 0.8f, 0.8f));
+
+    // Cell (3, 3) has custom polygon right half [0.5..1.0] x [0..1]
+    const FloatVec2 centroid33 = derivedNav.GetCellWalkableCentroid(3, 3, 8, 8);
+    CHECK(centroid33.x >= 0.65f && centroid33.x <= 0.80f);
+    CHECK(!derivedNav.IsCellEdgePassable(3, 3, 8, 8, -1, 0)); // West edge closed
+
+    // 5. navpoly.TilemapLayer roundtrip through SceneDocument
+    EntityRecord& navEnt = sdoc.CreateEntity("NavOverride", 10u, 12u);
+    navEnt.tilemapLayer = overrideNav;
+    const std::string savedNavScene = sdoc.SerializeToText();
+    CHECK(savedNavScene.find("navpoly.TilemapLayer=") != std::string::npos);
+    SceneDocument reloadedNavScene;
+    std::string navErr;
+    CHECK(reloadedNavScene.ParseFromText(savedNavScene, &navErr));
+    const EntityRecord* reloadedNavEnt = reloadedNavScene.FindEntity(12u);
+    CHECK(reloadedNavEnt && reloadedNavEnt->tilemapLayer.has_value());
+    std::vector<FloatVec2> reloadedPoly;
+    bool reloadedInv = false;
+    CHECK(reloadedNavEnt->tilemapLayer->GetCellNavPolygon(3, 3, 8, 8, reloadedPoly, reloadedInv));
+    CHECK(!reloadedInv && reloadedPoly.size() == 4u && std::fabs(reloadedPoly[0].x - 0.5f) < 0.01f);
+}
+
+void TestGodot2DMultiNodeAndScriptHierarchy() {
+    using namespace aero_engine;
+    SceneDocument doc;
+    doc.SetSceneName("Godot2DMultiNode");
+    auto& hero = doc.CreateEntity("Hero", 0u, 1u);
+    hero.uniqueName = "Player";
+    CHECK(SceneDocument::AddComponentByName(hero, "CharacterBody2D"));
+
+    auto& body = doc.CreateEntity("BodySprite", 1u, 2u);
+    CHECK(SceneDocument::AddComponentByName(body, "AnimatedSprite2D"));
+    AnimatedSprite2DSequence idleSeq{"idle", 10.0f, 1, 0, {
+        {"hero_idle_0", 1.0f, false, false, ""},
+        {"hero_idle_1", 1.0f, false, false, ""}
+    }};
+    AnimatedSprite2DSequence slashSeq{"slash", 15.0f, 0, 0, {
+        {"hero_slash_0", 1.0f, false, false, ""},
+        {"hero_slash_1", 1.0f, false, false, ""}
+    }};
+    body.animatedSprite2D->atlasPath = "textures/Hero.png";
+    body.animatedSprite2D->animation = "idle";
+    body.animatedSprite2D->SetSequences({idleSeq, slashSeq});
+
+    auto& fx = doc.CreateEntity("SlashFX", 1u, 3u);
+    CHECK(SceneDocument::AddComponentByName(fx, "AnimatedSprite2D"));
+    fx.animatedSprite2D->atlasPath = "textures/Hero.png";
+    fx.animatedSprite2D->animation = "fx";
+
+    auto& hitbox = doc.CreateEntity("SwordHitbox", 1u, 4u);
+    CHECK(SceneDocument::AddComponentByName(hitbox, "Collision2D"));
+    hitbox.collision2D->role = 1;
+    hitbox.collision2D->disabled = true;
+    hitbox.collision2D->halfExtents = {0.8f, 0.5f};
+
+    auto& ap = doc.CreateEntity("CombatPlayer", 1u, 5u);
+    CHECK(SceneDocument::AddComponentByName(ap, "AnimationPlayer"));
+    AnimationPlayerClip slashClip{};
+    slashClip.name = "SlashCombo";
+    slashClip.durationSec = 0.4f;
+    slashClip.loopMode = 0;
+    slashClip.tracks.push_back({"BodySprite", "animation", {{0.0f, "slash"}}});
+    slashClip.tracks.push_back({"SwordHitbox", "disabled", {{0.0f, "true"}, {0.1f, "false"}, {0.3f, "true"}}});
+    ap.animationPlayer->rootNodePath = "..";
+    ap.animationPlayer->SetClips({slashClip});
+
+    auto& at = doc.CreateEntity("AnimTree", 1u, 6u);
+    CHECK(SceneDocument::AddComponentByName(at, "AnimationTree"));
+    at.animationTree->animPlayerPath = "../CombatPlayer";
+    at.animationTree->initialState = "Idle";
+    at.animationTree->treeSpec = "state:Idle|Clip|;state:Slash|Clip|SlashCombo;trans:Idle|Slash|Attack|0|1";
+
+    const std::string text = doc.SerializeToText();
+    SceneDocument rtDoc;
+    std::string err;
+    CHECK(rtDoc.ParseFromText(text, &err));
+    CHECK(err.empty());
+    const auto* rBody = rtDoc.FindEntity(2u);
+    const auto* rAp = rtDoc.FindEntity(5u);
+    const auto* rAt = rtDoc.FindEntity(6u);
+    CHECK(rBody && rBody->animatedSprite2D.has_value());
+    CHECK(rBody->animatedSprite2D->ParseSequences().size() == 2u);
+    CHECK(rAp && rAp->animationPlayer.has_value());
+    CHECK(rAp->animationPlayer->ParseClips().size() == 1u);
+    CHECK(rAt && rAt->animationTree.has_value() && rAt->animationTree->animPlayerPath == "../CombatPlayer");
+}
+
 } // namespace
 
 int main() {
@@ -2236,6 +2567,9 @@ int main() {
     TestM1ComponentRegistrySparseSetWorldAndSceneV2();
     TestM2Scene2DImportSlicesAndPlayerMainVfs();
     TestW13DComponentsV2ParticlesGizmosAndGltfImportScale();
+    TestTilemapGridAndTilemapLayerArchitecture();
+    TestTileSetAssetSparseChunksMultiGridAndDerivedLayers();
+    TestGodot2DMultiNodeAndScriptHierarchy();
 
     if (gFailures != 0) {
         std::fprintf(stderr, "engine_slim_no_rtti_tests FAILED (%d failures)\n", gFailures);
