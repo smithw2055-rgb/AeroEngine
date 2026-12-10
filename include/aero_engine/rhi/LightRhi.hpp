@@ -81,12 +81,20 @@ struct RhiSkinInfluence {
     float weights[4] = {1.0f, 0.0f, 0.0f, 0.0f};
 };
 
+enum class RhiBlendMode : std::uint8_t {
+    Opaque = 0u,
+    Alpha = 1u,
+    Additive = 2u,
+    Multiply = 3u,
+};
+
 struct RhiMaterial {
     float baseColor[4] = {0.85f, 0.88f, 0.92f, 1.0f};
     float metallic = 0.1f;
     float roughness = 0.55f;
     bool unlit = false;
     bool alphaBlend = false;
+    RhiBlendMode blendMode = RhiBlendMode::Opaque;
     bool doubleSided = false;
     bool stylizedToon = false;
     float toonSteps = 3.0f;

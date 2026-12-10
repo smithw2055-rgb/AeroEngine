@@ -207,51 +207,6 @@ const FieldDescriptor kSprite2DFields[] = {
     {"SortingOrder", "Order in Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Sprite2DData, sortingOrder)), sizeof(int), "0", -1000, 1000, 1, "", "", "", ""},
 };
 
-const CardActionDescriptor kAnimatedSprite2DActions[] = {
-    {"EditSpriteFrames", "Edit SpriteFrames"},
-};
-const FieldDescriptor kAnimatedSprite2DFields[] = {
-    {"AtlasPath", "Atlas Texture", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga,.bmp", ""},
-    {"Animation", "Animation", SchemaFieldKind::String, 0u, 0u, "default", 0, 0, 0, "", "", "", ""},
-    {"Frame", "Frame", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, frame)), sizeof(int), "0", 0, 4096, 1, "", "", "", ""},
-    {"Playing", "Playing", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, playing)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
-    {"SpeedScale", "Speed Scale", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, speedScale)), sizeof(float), "1.0", 0.0, 16.0, 0.05, "x", "", "", ""},
-    {"Color", "Modulate", SchemaFieldKind::Color, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, color)), sizeof(FloatColor), "#FFFFFFFF", 0, 1, 0.01, "", "", "", ""},
-    {"Size", "Size", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, size)), sizeof(FloatVec2), "1,1", 0.01, 512.0, 0.1, "", "", "", ""},
-    {"Pivot", "Pivot", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, pivot)), sizeof(FloatVec2), "0.5,0.5", 0.0, 1.0, 0.05, "", "", "", ""},
-    {"Offset", "Offset", SchemaFieldKind::Vector2, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, offset)), sizeof(FloatVec2), "0,0", -500.0, 500.0, 0.05, "m", "", "", ""},
-    {"FlipH", "Flip H", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, flipH)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"FlipV", "Flip V", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, flipV)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"YSort", "Y-Sort", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, ySortEnabled)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"PixelSnap", "Pixel Snap", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, pixelSnap)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"SortingOrder", "Order in Layer", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(AnimatedSprite2DData, sortingOrder)), sizeof(int), "0", -1000, 1000, 1, "", "", "", ""},
-    {"SpriteFramesSpec", "SpriteFrames Data", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
-};
-
-const CardActionDescriptor kAnimationPlayerActions[] = {
-    {"EditAnimPlayer", "Open AnimationPlayer"},
-};
-const FieldDescriptor kAnimationPlayerFields[] = {
-    {"AssignedAnimation", "Assigned Animation", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
-    {"Autoplay", "Autoplay", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
-    {"Playing", "Playing", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimationPlayerData, playing)), sizeof(bool), "false", 0, 1, 1, "", "", "", ""},
-    {"SpeedScale", "Speed Scale", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(AnimationPlayerData, speedScale)), sizeof(float), "1.0", 0.0, 16.0, 0.05, "x", "", "", ""},
-    {"CurrentTime", "Current Time", SchemaFieldKind::Float, static_cast<std::uint16_t>(offsetof(AnimationPlayerData, currentTimeSec)), sizeof(float), "0.0", 0.0, 3600.0, 0.01, "s", "", "", ""},
-    {"RootNodePath", "Root Node", SchemaFieldKind::String, 0u, 0u, "..", 0, 0, 0, "", "", "", ""},
-    {"AnimationsSpec", "Animations Data", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
-};
-
-const CardActionDescriptor kAnimationTreeActions[] = {
-    {"EditAnimTree", "Open AnimationTree"},
-};
-const FieldDescriptor kAnimationTreeFields[] = {
-    {"AnimPlayerPath", "Anim Player", SchemaFieldKind::String, 0u, 0u, "../AnimationPlayer", 0, 0, 0, "", "", "", ""},
-    {"Active", "Active", SchemaFieldKind::Bool, static_cast<std::uint16_t>(offsetof(AnimationTreeData, active)), sizeof(bool), "true", 0, 1, 1, "", "", "", ""},
-    {"AdvanceMode", "Process Callback", SchemaFieldKind::Enum, static_cast<std::uint16_t>(offsetof(AnimationTreeData, advanceMode)), sizeof(int), "Idle", 0, 2, 1, "", "", "", "Idle,Physics,Manual"},
-    {"InitialState", "Initial State", SchemaFieldKind::String, 0u, 0u, "Idle", 0, 0, 0, "", "", "", ""},
-    {"TreeSpec", "Tree Data", SchemaFieldKind::String, 0u, 0u, "", 0, 0, 0, "", "", "", ""},
-};
-
 const FieldDescriptor kTilemap2DFields[] = {
     {"TilesetPath", "Tileset", SchemaFieldKind::AssetRef, 0u, 0u, "", 0, 0, 0, "", "", ".png,.tga", ""},
     {"Width", "Grid Width", SchemaFieldKind::Int, static_cast<std::uint16_t>(offsetof(Tilemap2D, width)), sizeof(int), "8", 1, 512, 1, "", "", "", ""},
@@ -614,18 +569,6 @@ void ComponentRegistry::RegisterBuiltIns() {
     reg("Sprite2D", "Sprite 2D", "2D", "sprite", sizeof(Sprite2DData), alignof(Sprite2DData), true,
         kSprite2DFields, std::size(kSprite2DFields), nullptr, 0u,
         &DefaultConstructThunk<Sprite2DData>, &DestructThunk<Sprite2DData>, &PatchPodFieldThunk<Sprite2DData>);
-
-    reg("AnimatedSprite2D", "Animated Sprite 2D", "2D", "sprite", sizeof(AnimatedSprite2DData), alignof(AnimatedSprite2DData), true,
-        kAnimatedSprite2DFields, std::size(kAnimatedSprite2DFields), kAnimatedSprite2DActions, std::size(kAnimatedSprite2DActions),
-        &DefaultConstructThunk<AnimatedSprite2DData>, &DestructThunk<AnimatedSprite2DData>, &PatchPodFieldThunk<AnimatedSprite2DData>);
-
-    reg("AnimationPlayer", "Animation Player", "Animation", "play", sizeof(AnimationPlayerData), alignof(AnimationPlayerData), true,
-        kAnimationPlayerFields, std::size(kAnimationPlayerFields), kAnimationPlayerActions, std::size(kAnimationPlayerActions),
-        &DefaultConstructThunk<AnimationPlayerData>, &DestructThunk<AnimationPlayerData>, &PatchPodFieldThunk<AnimationPlayerData>);
-
-    reg("AnimationTree", "Animation Tree", "Animation", "graph", sizeof(AnimationTreeData), alignof(AnimationTreeData), true,
-        kAnimationTreeFields, std::size(kAnimationTreeFields), kAnimationTreeActions, std::size(kAnimationTreeActions),
-        &DefaultConstructThunk<AnimationTreeData>, &DestructThunk<AnimationTreeData>, &PatchPodFieldThunk<AnimationTreeData>);
 
     reg("Tilemap2D", "Tilemap 2D", "2D", "tilemap", sizeof(Tilemap2D), alignof(Tilemap2D), true,
         kTilemap2DFields, std::size(kTilemap2DFields), nullptr, 0u,

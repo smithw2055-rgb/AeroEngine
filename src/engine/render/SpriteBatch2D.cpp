@@ -53,7 +53,9 @@ void SpriteBatch2D::EmitSingleQuad(
     float sortRefY,
     bool ySort,
     bool lit2D,
-    std::uint64_t pickId) {
+    RhiBlendMode blendMode,
+    std::uint64_t pickId,
+    float emissiveIntensity) {
     Float4 wp0 = worldMat.TransformVec4(x0, y0, 0.0f, 1.0f);
     Float4 wp1 = worldMat.TransformVec4(x1, y0, 0.0f, 1.0f);
     Float4 wp2 = worldMat.TransformVec4(x1, y1, 0.0f, 1.0f);
@@ -95,10 +97,14 @@ void SpriteBatch2D::EmitSingleQuad(
     q.normalTexture = normalTex;
     q.emissiveTexture = emissiveTex;
     q.maskTint = maskTint;
+    q.emissiveIntensity = emissiveIntensity;
     q.packedSpriteMaps = packedSpriteMaps;
     q.pickId = pickId;
     q.modulatedColor = finalColor;
-    q.alphaBlend = (tex != kInvalidRhiTexture) || (finalColor.a < 0.999f);
+    q.blendMode = blendMode;
+    q.alphaBlend = (blendMode != RhiBlendMode::Opaque) &&
+                   ((blendMode == RhiBlendMode::Additive || blendMode == RhiBlendMode::Multiply) ||
+                    (tex != kInvalidRhiTexture) || (finalColor.a < 0.999f));
 
     q.verts[0] = RhiVertex{wp0.x, wp0.y, wp0.z, 0.0f, 0.0f, 1.0f, u0, v1, finalColor.r, finalColor.g, finalColor.b, finalColor.a};
     q.verts[1] = RhiVertex{wp1.x, wp1.y, wp1.z, 0.0f, 0.0f, 1.0f, u1, v1, finalColor.r, finalColor.g, finalColor.b, finalColor.a};
@@ -117,8 +123,9 @@ void SpriteBatch2D::SubmitQuad(const SpriteQuad2DDesc& desc) {
 
     FloatMat4 wm = desc.worldTransform;
     if (desc.pixelSnap) {
-        wm.m[3] = std::round(wm.m[3] * 32.0f) / 32.0f;
-        wm.m[7] = std::round(wm.m[7] * 32.0f) / 32.0f;
+        const float snapPpu = std::max(1.0f, desc.pixelSnapPpu);
+        wm.m[3] = std::round(wm.m[3] * snapPpu) / snapPpu;
+        wm.m[7] = std::round(wm.m[7] * snapPpu) / snapPpu;
     }
     const Float4 originW = wm.TransformVec4(0.0f, 0.0f, 0.0f, 1.0f);
 
@@ -154,7 +161,7 @@ void SpriteBatch2D::SubmitQuad(const SpriteQuad2DDesc& desc) {
                     us[rx], vs[2 - ry], us[rx + 1], vs[3 - ry],
                     desc.color, desc.maskTint, desc.texture, desc.normalTexture, desc.emissiveTexture,
                     desc.packedSpriteMaps, desc.sortingOrder, originW.y,
-                    desc.ySort, desc.lit2D, desc.pickId);
+                    desc.ySort, desc.lit2D, desc.blendMode, desc.pickId, desc.emissiveIntensity);
             }
         }
         return;
@@ -164,7 +171,7 @@ void SpriteBatch2D::SubmitQuad(const SpriteQuad2DDesc& desc) {
         wm, x0, y0, x1, y1, u0, v0, u1, v1,
         desc.color, desc.maskTint, desc.texture, desc.normalTexture, desc.emissiveTexture,
         desc.packedSpriteMaps, desc.sortingOrder, originW.y,
-        desc.ySort, desc.lit2D, desc.pickId);
+        desc.ySort, desc.lit2D, desc.blendMode, desc.pickId, desc.emissiveIntensity);
 }
 
 void SpriteBatch2D::SubmitTriangle2D(
@@ -187,6 +194,7 @@ void SpriteBatch2D::SubmitTriangle2D(
     q.pickId = pickId;
     q.modulatedColor = color;
     q.alphaBlend = (color.a < 0.999f);
+    q.blendMode = q.alphaBlend ? RhiBlendMode::Alpha : RhiBlendMode::Opaque;
     q.isSingleTri = true;
     q.verts[0] = RhiVertex{wp0.x, wp0.y, wp0.z, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, color.r, color.g, color.b, color.a};
     q.verts[1] = RhiVertex{wp1.x, wp1.y, wp1.z, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, color.r, color.g, color.b, color.a};
@@ -307,7 +315,9 @@ std::uint32_t SpriteBatch2D::Flush(
                 next.emissiveTexture != head.emissiveTexture ||
                 next.packedSpriteMaps != head.packedSpriteMaps ||
                 next.alphaBlend != head.alphaBlend ||
+                next.blendMode != head.blendMode ||
                 next.pickId != head.pickId ||
+                std::fabs(next.emissiveIntensity - head.emissiveIntensity) > 1e-2f ||
                 std::fabs(next.maskTint.r - head.maskTint.r) > 1e-3f ||
                 std::fabs(next.maskTint.g - head.maskTint.g) > 1e-3f ||
                 std::fabs(next.maskTint.b - head.maskTint.b) > 1e-3f ||
@@ -354,6 +364,12 @@ std::uint32_t SpriteBatch2D::Flush(
         mat.baseColorTex = head.texture;
         mat.normalTex = head.normalTexture;
         mat.emissiveTex = head.emissiveTexture;
+        if (head.emissiveIntensity > 1.01f) {
+            const float eBoost = std::max(0.0f, head.emissiveIntensity - 1.0f);
+            mat.emissiveColor[0] = eBoost;
+            mat.emissiveColor[1] = eBoost;
+            mat.emissiveColor[2] = eBoost;
+        }
         mat.packedSpriteMaps = head.packedSpriteMaps;
         mat.maskTint[0] = head.maskTint.r;
         mat.maskTint[1] = head.maskTint.g;
@@ -362,6 +378,7 @@ std::uint32_t SpriteBatch2D::Flush(
         mat.unlit = true;
         mat.doubleSided = true;
         mat.alphaBlend = head.alphaBlend;
+        mat.blendMode = head.alphaBlend ? head.blendMode : RhiBlendMode::Opaque;
         mat.dynamicGeometry = true;
 
         target.DrawIndexedTriangles(

@@ -10,7 +10,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -356,6 +358,218 @@ int TestBehaviorSdkTimersPrefabAndMoveAndSlide2D() {
             Require(expScv->sprite2D->ySortEnabled && expScv->sprite2D->sortingOrder == 25,
                     "AddSpriteRenderer2D must configure sortingOrder and YSort");
         }
+    }
+
+    // 2C. Verify Anim2D v2 Runtime Contract: SpawnAtSocket + SpawnFX auto-spawn + OnHitboxHit / OnHurtboxHit / 3-arg OnAnimEvent
+    {
+        const std::filesystem::path tmpRoot =
+            std::filesystem::temp_directory_path() / "aero_anim2d_v2_runtime_test";
+        std::error_code ec;
+        std::filesystem::remove_all(tmpRoot, ec);
+        std::filesystem::create_directories(tmpRoot / "anims", ec);
+
+        auto writeText = [](const std::filesystem::path& p, const std::string& content) {
+            std::ofstream out(p, std::ios::binary | std::ios::trunc);
+            out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        };
+
+        writeText(tmpRoot / "anims/SparkFx.anim2d",
+            "@aero-anim2d version=3\n"
+            "actor name=\"SparkFx\" default_state=\"Default\" default_slot=\"fx\" ppu=100 fps=20\n"
+            "slot name=\"fx\" tex=\"textures/fx.png\" blend=Additive\n"
+            "anim name=\"Default\" dir_mode=Single loop=OneShot fps=20 slot=\"fx\"\n"
+            "  visual name=\"FX\" slot=\"fx\" order=0 blend=Additive\n"
+            "    vframe start=0.00 dur=0.05 w=0.50 h=0.50 slice=\"spark_0\"\n"
+            "    vframe start=0.05 dur=0.05 w=0.50 h=0.50 slice=\"spark_1\"\n");
+
+        writeText(tmpRoot / "anims/Attacker.anim2d",
+            "@aero-anim2d version=3\n"
+            "actor name=\"Attacker\" default_state=\"Idle\" default_slot=\"body\" ppu=100 fps=12\n"
+            "slot name=\"body\" tex=\"textures/body.png\" blend=Alpha\n"
+            "param name=\"Attack\" kind=Trigger default=0\n"
+            "anim name=\"Idle\" dir_mode=Way17FlipX loop=Loop fps=10 slot=\"body\"\n"
+            "  visual name=\"Body\" slot=\"body\" order=0 pattern=\"i{dir}\" frames=\"1\"\n"
+            "  mount name=\"muzzle\" kind=AnchorPoint x=0.50 y=0.25 rot=0 order=3 visible=true inherit_flipx=true\n"
+            "  mount name=\"BodyHurt\" kind=Hurtbox shape=Aabb x=0 y=0 hw=0.40 hh=0.40 rot=0 mask=1\n"
+            "anim name=\"Attack\" dir_mode=Way17FlipX loop=OneShot fps=20 slot=\"body\"\n"
+            "  visual name=\"Body\" slot=\"body\" order=0 pattern=\"a{frame}_{dir}\"\n"
+            "    vframe start=0.00 dur=0.08\n"
+            "    vframe start=0.08 dur=0.08\n"
+            "  mount name=\"muzzle\" kind=AnchorPoint x=0.50 y=0.25 rot=0 order=3 visible=true inherit_flipx=true\n"
+            "  mount name=\"BodyHurt\" kind=Hurtbox shape=Aabb x=0 y=0 hw=0.40 hh=0.40 rot=0 mask=1\n"
+            "  mount name=\"WeldArc\" kind=Hitbox shape=Aabb attach=\"muzzle\" x=0.15 y=0 hw=0.45 hh=0.40 rot=0 mask=1 start=0.04 end=0.12\n"
+            "  event time=0.04 name=\"OnFire\" int=7 str=\"plasma\" spawn=\"anims/SparkFx.anim2d\" mount=\"muzzle\"\n"
+            "layer name=\"Base\" entry=\"Idle\" weight=1 enabled=true blend=Override\n"
+            "  state name=\"Idle\" kind=Clip anim=\"Idle\"\n"
+            "layer name=\"Overlay\" entry=\"Empty\" weight=1 enabled=true blend=Additive\n"
+            "  state name=\"Empty\" kind=Empty\n"
+            "  state name=\"Attack\" kind=Clip anim=\"Attack\"\n"
+            "  transition from=\"Empty\" to=\"Attack\" when=\"Attack\"\n"
+            "  transition from=\"Attack\" to=\"Empty\" has_exit=true exit_time=1\n");
+
+        writeText(tmpRoot / "anims/Target.anim2d",
+            "@aero-anim2d version=3\n"
+            "actor name=\"Target\" default_state=\"Idle\" default_slot=\"body\" ppu=100 fps=12\n"
+            "slot name=\"body\" tex=\"textures/body.png\" blend=Alpha\n"
+            "anim name=\"Idle\" dir_mode=Single loop=Loop fps=10 slot=\"body\"\n"
+            "  visual name=\"Body\" slot=\"body\" order=0 frames=\"t0:0.10\"\n"
+            "  mount name=\"BodyHurt\" kind=Hurtbox shape=Aabb x=0 y=0 hw=0.45 hh=0.45 rot=0 mask=1\n");
+
+        realscript::game::GameApi apiV2;
+        RegisterEngineScriptBindings(apiV2);
+        auto sessionV2 = std::make_shared<realscript::compiler::CompilerSession>();
+        realscript::game::GameScriptCompiler compilerV2(apiV2, sessionV2, nullptr);
+        auto sourcesV2 = BuildEngineSdkSources();
+
+        realscript::compiler::SourceFile sCombat;
+        sCombat.path = "scripts/CombatV2.rs";
+        sCombat.content =
+            "module CombatV2;\n"
+            "import Aero.Engine;\n"
+            "import Aero.Behavior;\n\n"
+            "public class AttackerScript : Behavior {\n"
+            "    public long SpawnedId = 0;\n"
+            "    public double SpawnedX = 0.0;\n"
+            "    public double SpawnedY = 0.0;\n"
+            "    public long HitTargetId = 0;\n"
+            "    public int HitCount = 0;\n"
+            "    public string HitboxName = \"\";\n"
+            "    public string LastEvent = \"\";\n"
+            "    public int LastEventInt = 0;\n"
+            "    public string LastEventStr = \"\";\n"
+            "    public void OnStart() {\n"
+            "        this.AnimSetDirection(8);\n"
+            "        this.SpawnedId = this.SpawnAtSocket(\"muzzle\", \"anims/SparkFx.anim2d\");\n"
+            "        if (this.SpawnedId > 0) {\n"
+            "            this.SpawnedX = GetEntityPositionX(this.SpawnedId);\n"
+            "            this.SpawnedY = GetEntityPositionY(this.SpawnedId);\n"
+            "        }\n"
+            "        this.AnimFireTrigger(\"Attack\");\n"
+            "    }\n"
+            "    public void OnAnimEvent(string eventName, int intArg, string strArg) {\n"
+            "        this.LastEvent = eventName;\n"
+            "        this.LastEventInt = intArg;\n"
+            "        this.LastEventStr = strArg;\n"
+            "    }\n"
+            "    public void OnHitboxHit(long targetEntityId, string hitboxName) {\n"
+            "        this.HitTargetId = targetEntityId;\n"
+            "        this.HitboxName = hitboxName;\n"
+            "        this.HitCount = this.HitCount + 1;\n"
+            "    }\n"
+            "}\n\n"
+            "public class TargetScriptV2 : Behavior {\n"
+            "    public long AttackerId = 0;\n"
+            "    public string HurtHitbox = \"\";\n"
+            "    public int HurtCount = 0;\n"
+            "    public void OnHurtboxHit(long attackerEntityId, string hitboxName) {\n"
+            "        this.AttackerId = attackerEntityId;\n"
+            "        this.HurtHitbox = hitboxName;\n"
+            "        this.HurtCount = this.HurtCount + 1;\n"
+            "    }\n"
+            "}\n\n"
+            "public class TargetScriptLegacy : Behavior {\n"
+            "    public long LegacyAttackerId = 0;\n"
+            "    public int LegacyHurtCount = 0;\n"
+            "    public void OnHurtboxHit(long attackerEntityId) {\n"
+            "        this.LegacyAttackerId = attackerEntityId;\n"
+            "        this.LegacyHurtCount = this.LegacyHurtCount + 1;\n"
+            "    }\n"
+            "}\n";
+        sourcesV2.push_back(std::move(sCombat));
+
+        realscript::game::GameCompileOptions optsV2{};
+        optsV2.optimizationLevel = realscript::game::GameOptimizationLevel::O0;
+        optsV2.session = sessionV2;
+        const auto resV2 = compilerV2.compile(sourcesV2, optsV2);
+        Require(resV2.succeeded(), "Anim2D v2 CombatV2 scripts must compile cleanly");
+
+        SceneDocument docV2;
+        docV2.SetSceneName("Anim2DV2CombatScene");
+        auto& atk = docV2.CreateEntity("Attacker", 0u, 10u);
+        atk.localTransform.position = {2.0f, 1.0f, 0.0f};
+        Animator2DData atkAnim{};
+        atkAnim.controllerPath = "anims/Attacker.anim2d";
+        atkAnim.autoPlay = true;
+        atkAnim.directionIndex = 8;
+        atkAnim.syncHitboxesToPhysics = true;
+        atk.animator2D = atkAnim;
+        atk.scripts.push_back(ScriptComponentData{"CombatV2::AttackerScript", true, {}});
+
+        auto& tgtV2 = docV2.CreateEntity("TargetV2", 0u, 20u);
+        tgtV2.localTransform.position = {2.65f, 1.25f, 0.0f};
+        Animator2DData tgtAnim{};
+        tgtAnim.controllerPath = "anims/Target.anim2d";
+        tgtAnim.autoPlay = true;
+        tgtAnim.syncHitboxesToPhysics = true;
+        tgtV2.animator2D = tgtAnim;
+        tgtV2.scripts.push_back(ScriptComponentData{"CombatV2::TargetScriptV2", true, {}});
+
+        auto& tgtLeg = docV2.CreateEntity("TargetLegacy", 0u, 30u);
+        tgtLeg.localTransform.position = {2.70f, 1.25f, 0.0f};
+        tgtLeg.animator2D = tgtAnim;
+        tgtLeg.scripts.push_back(ScriptComponentData{"CombatV2::TargetScriptLegacy", true, {}});
+
+        EngineWorld worldV2;
+        worldV2.SetAssetRootDir(tmpRoot);
+        std::string errV2;
+        Require(worldV2.InitializeFromProgram(
+                    resV2.program, docV2, realscript::game::SceneExecutionMode::Play, PrefabResolver{}, &errV2),
+                "worldV2 InitializeFromProgram must succeed");
+
+        for (int f = 0; f < 10; ++f) {
+            worldV2.StepPlayFrame(0.02);
+        }
+
+        ScenePropertyValue spId{}, spX{}, spY{}, hitCnt{}, hitName{}, evName{}, evInt{}, evStr{};
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "SpawnedId", spId), "Read SpawnedId");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "SpawnedX", spX), "Read SpawnedX");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "SpawnedY", spY), "Read SpawnedY");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "HitCount", hitCnt), "Read HitCount");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "HitboxName", hitName), "Read HitboxName");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "LastEvent", evName), "Read LastEvent");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "LastEventInt", evInt), "Read LastEventInt");
+        Require(worldV2.ReadLiveScriptProperty(10u, "CombatV2::AttackerScript", "LastEventStr", evStr), "Read LastEventStr");
+
+        Require(std::get<std::int64_t>(spId.data) > 0, "SpawnAtSocket must return valid spawned entity ID");
+        Require(std::fabs(std::get<double>(spX.data) - 2.50) < 0.05 && std::fabs(std::get<double>(spY.data) - 1.25) < 0.05,
+                "SpawnAtSocket must place spawned entity at muzzle world coordinates (2.50, 1.25)");
+        Require(std::get<std::int64_t>(hitCnt.data) == 2,
+                "OnHitboxHit must fire once per overlapped target within single activation window (deduped)");
+        Require(std::get<std::string>(hitName.data) == "WeldArc",
+                "OnHitboxHit must pass active hitboxName ('WeldArc')");
+        Require(std::get<std::string>(evName.data) == "OnFire" &&
+                    std::get<std::int64_t>(evInt.data) == 7 &&
+                    std::get<std::string>(evStr.data) == "plasma",
+                "3-arg OnAnimEvent(eventName, intArg, strArg) must be dispatched cleanly");
+
+        ScenePropertyValue t2Atk{}, t2Hb{}, t2Cnt{}, tLegAtk{}, tLegCnt{};
+        Require(worldV2.ReadLiveScriptProperty(20u, "CombatV2::TargetScriptV2", "AttackerId", t2Atk), "Read TargetV2 AttackerId");
+        Require(worldV2.ReadLiveScriptProperty(20u, "CombatV2::TargetScriptV2", "HurtHitbox", t2Hb), "Read TargetV2 HurtHitbox");
+        Require(worldV2.ReadLiveScriptProperty(20u, "CombatV2::TargetScriptV2", "HurtCount", t2Cnt), "Read TargetV2 HurtCount");
+        Require(worldV2.ReadLiveScriptProperty(30u, "CombatV2::TargetScriptLegacy", "LegacyAttackerId", tLegAtk), "Read Legacy AttackerId");
+        Require(worldV2.ReadLiveScriptProperty(30u, "CombatV2::TargetScriptLegacy", "LegacyHurtCount", tLegCnt), "Read Legacy HurtCount");
+
+        Require(std::get<std::int64_t>(t2Atk.data) == 10 &&
+                    std::get<std::string>(t2Hb.data) == "WeldArc" &&
+                    std::get<std::int64_t>(t2Cnt.data) == 1,
+                "2-arg OnHurtboxHit(attackerEntityId, hitboxName) must fire once with attacker=10 and hitbox='WeldArc'");
+        Require(std::get<std::int64_t>(tLegAtk.data) == 10 &&
+                    std::get<std::int64_t>(tLegCnt.data) == 1,
+                "Legacy 1-arg OnHurtboxHit(attackerEntityId) must remain backward compatible");
+
+        // Verify SpawnFX script action also auto-spawned a second SparkFx entity at muzzle
+        const SceneDocument expV2 = worldV2.ExportLiveSceneDocument("ExportedV2");
+        int sparkEntities = 0;
+        for (const auto& ent : expV2.Entities()) {
+            if (ent.animator2D.has_value() && ent.animator2D->controllerPath == "anims/SparkFx.anim2d") {
+                ++sparkEntities;
+            }
+        }
+        Require(sparkEntities == 2,
+                "Expected 2 SparkFx entities (1 from script SpawnAtSocket + 1 from timeline SpawnFX action)");
+
+        worldV2.Shutdown();
+        std::filesystem::remove_all(tmpRoot, ec);
     }
 
     // 3. Verify Wave 1 3D RealScript SDK (MouseDelta, RotationX/Y, LookAt3D, OverlapSphere3DFirst, Raycast3DDistance, Light & Particle3D)

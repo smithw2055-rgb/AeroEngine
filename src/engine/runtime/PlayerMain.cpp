@@ -728,6 +728,7 @@ int AeroPlayerRun(
     renderOpts.assetRootDir = stagedAssetDir;
     renderOpts.drawWorldGrid = false;
     renderOpts.drawSelectionOutline = false;
+    renderOpts.enablePicking = false;
     WorldRenderer worldRenderer;
 
     // Optional precompiled AeroGUI2 HUD (.arbc) inside .aeropak (Zero-RTTI /GR- compatible!)

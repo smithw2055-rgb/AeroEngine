@@ -758,6 +758,8 @@ bool EngineWorld::ScriptHookDestroyEntity(std::int64_t id) {
         gActiveWorld->motionInstances_.erase(mIt);
     }
     if (const auto aIt = gActiveWorld->anim2dInstances_.find(extId); aIt != gActiveWorld->anim2dInstances_.end()) {
+        const std::uint64_t hKey = (static_cast<std::uint64_t>(aIt->second.generation) << 32u) | aIt->second.index;
+        gActiveWorld->anim2dHandleToExtId_.erase(hKey);
         gActiveWorld->anim2dRuntime_.DestroyInstanceDeferred(aIt->second);
         gActiveWorld->anim2dInstances_.erase(aIt);
     }
@@ -939,196 +941,6 @@ std::int64_t EngineWorld::ScriptHookGetChild(std::int64_t parentId, std::int32_t
         }
     }
     return 0;
-}
-
-bool EngineWorld::ScriptHookAnimSpritePlay(std::int64_t id, const std::string& animName) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return false;
-    if (!animName.empty() && rec->animatedSprite2D->animation != animName) {
-        rec->animatedSprite2D->animation = animName;
-        rec->animatedSprite2D->frame = 0;
-        auto& st = gActiveWorld->animSpriteStates_[rec->id];
-        st.frameTimerSec = 0.0f;
-        st.pingPongDir = 1;
-        st.lastAnimation = animName;
-    }
-    rec->animatedSprite2D->playing = true;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimSpriteStop(std::int64_t id) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return false;
-    rec->animatedSprite2D->playing = false;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimSpriteSetFrame(std::int64_t id, std::int32_t frameIdx) {
-    if (!gActiveWorld || id <= 0 || frameIdx < 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return false;
-    rec->animatedSprite2D->frame = frameIdx;
-    gActiveWorld->animSpriteStates_[rec->id].frameTimerSec = 0.0f;
-    return true;
-}
-
-std::int32_t EngineWorld::ScriptHookAnimSpriteGetFrame(std::int64_t id) noexcept {
-    if (!gActiveWorld || id <= 0) return 0;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return 0;
-    return rec->animatedSprite2D->frame;
-}
-
-std::string EngineWorld::ScriptHookAnimSpriteGetAnimation(std::int64_t id) {
-    if (!gActiveWorld || id <= 0) return {};
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return {};
-    return rec->animatedSprite2D->animation;
-}
-
-bool EngineWorld::ScriptHookAnimSpriteSetSpeed(std::int64_t id, double speedScale) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return false;
-    rec->animatedSprite2D->speedScale = static_cast<float>(std::max(0.0, speedScale));
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimSpriteSetFlip(std::int64_t id, bool flipH, bool flipV) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return false;
-    rec->animatedSprite2D->flipH = flipH;
-    rec->animatedSprite2D->flipV = flipV;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimSpriteIsPlaying(std::int64_t id) noexcept {
-    if (!gActiveWorld || id <= 0) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animatedSprite2D.has_value()) return false;
-    return rec->animatedSprite2D->playing;
-}
-
-bool EngineWorld::ScriptHookAnimPlayerPlay(std::int64_t id, const std::string& animName, double speedScale) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationPlayer.has_value()) return false;
-    if (!animName.empty() && rec->animationPlayer->assignedAnimation != animName) {
-        rec->animationPlayer->assignedAnimation = animName;
-        rec->animationPlayer->currentTimeSec = 0.0f;
-        gActiveWorld->animPlayerStates_[rec->id].prevTimeSec = -1.0f;
-    }
-    if (speedScale >= 0.0) {
-        rec->animationPlayer->speedScale = static_cast<float>(speedScale);
-    }
-    rec->animationPlayer->playing = true;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimPlayerStop(std::int64_t id) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationPlayer.has_value()) return false;
-    rec->animationPlayer->playing = false;
-    rec->animationPlayer->currentTimeSec = 0.0f;
-    gActiveWorld->animPlayerStates_[rec->id].prevTimeSec = -1.0f;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimPlayerPause(std::int64_t id) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationPlayer.has_value()) return false;
-    rec->animationPlayer->playing = false;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimPlayerSeek(std::int64_t id, double timeSec) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationPlayer.has_value()) return false;
-    rec->animationPlayer->currentTimeSec = static_cast<float>(std::max(0.0, timeSec));
-    return true;
-}
-
-std::string EngineWorld::ScriptHookAnimPlayerGetCurrent(std::int64_t id) {
-    if (!gActiveWorld || id <= 0) return {};
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationPlayer.has_value()) return {};
-    return rec->animationPlayer->assignedAnimation;
-}
-
-bool EngineWorld::ScriptHookAnimPlayerIsPlaying(std::int64_t id) noexcept {
-    if (!gActiveWorld || id <= 0) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationPlayer.has_value()) return false;
-    return rec->animationPlayer->playing;
-}
-
-bool EngineWorld::ScriptHookAnimTreeSetActive(std::int64_t id, bool active) {
-    if (!gActiveWorld || id <= 0) return false;
-    auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return false;
-    rec->animationTree->active = active;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimTreeSetFloat(std::int64_t id, const std::string& paramName, double val) {
-    if (!gActiveWorld || id <= 0 || paramName.empty()) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return false;
-    gActiveWorld->animTreeStates_[rec->id].floatParams[paramName] = static_cast<float>(val);
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimTreeSetInt(std::int64_t id, const std::string& paramName, std::int32_t val) {
-    if (!gActiveWorld || id <= 0 || paramName.empty()) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return false;
-    gActiveWorld->animTreeStates_[rec->id].floatParams[paramName] = static_cast<float>(val);
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimTreeSetBool(std::int64_t id, const std::string& paramName, bool val) {
-    if (!gActiveWorld || id <= 0 || paramName.empty()) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return false;
-    gActiveWorld->animTreeStates_[rec->id].boolParams[paramName] = val;
-    gActiveWorld->animTreeStates_[rec->id].floatParams[paramName] = val ? 1.0f : 0.0f;
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimTreeTrigger(std::int64_t id, const std::string& paramName) {
-    if (!gActiveWorld || id <= 0 || paramName.empty()) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return false;
-    gActiveWorld->animTreeStates_[rec->id].triggers.insert(paramName);
-    return true;
-}
-
-bool EngineWorld::ScriptHookAnimTreeTravel(std::int64_t id, const std::string& stateName) {
-    if (!gActiveWorld || id <= 0 || stateName.empty()) return false;
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return false;
-    auto& st = gActiveWorld->animTreeStates_[rec->id];
-    st.currentState = stateName;
-    st.stateTimeSec = 0.0f;
-    st.initialized = true;
-    return true;
-}
-
-std::string EngineWorld::ScriptHookAnimTreeGetCurrentState(std::int64_t id) {
-    if (!gActiveWorld || id <= 0) return {};
-    const auto* rec = gActiveWorld->FindLiveEntityMutable(id);
-    if (!rec || !rec->animationTree.has_value()) return {};
-    const auto it = gActiveWorld->animTreeStates_.find(rec->id);
-    if (it != gActiveWorld->animTreeStates_.end() && !it->second.currentState.empty()) {
-        return it->second.currentState;
-    }
-    return rec->animationTree->initialState;
 }
 
 bool EngineWorld::ScriptHookSetCollisionDisabled2D(std::int64_t id, bool disabled) {
@@ -2030,6 +1842,111 @@ bool EngineWorld::ScriptHookAnimForceFrame(std::int64_t id, const std::string& c
     return ok;
 }
 
+bool EngineWorld::ScriptHookAnimSetSkin(std::int64_t id, const std::string& skinName) {
+    if (!gActiveWorld || id <= 0) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    const bool ok = gActiveWorld->anim2dRuntime_.SetSkin(it->second, skinName);
+    if (ok) gActiveWorld->SyncAnimator2DEntity(extId);
+    return ok;
+}
+
+bool EngineWorld::ScriptHookAnimSetSlotTexture(std::int64_t id, const std::string& slotName, const std::string& texturePath) {
+    if (!gActiveWorld || id <= 0 || slotName.empty()) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    const bool ok = gActiveWorld->anim2dRuntime_.SetSlotTexture(it->second, slotName, texturePath);
+    if (ok) gActiveWorld->SyncAnimator2DEntity(extId);
+    return ok;
+}
+
+bool EngineWorld::ScriptHookAnimSetTrackVisible(std::int64_t id, const std::string& trackName, bool visible) {
+    if (!gActiveWorld || id <= 0 || trackName.empty()) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    return gActiveWorld->anim2dRuntime_.SetTrackVisible(it->second, trackName, visible);
+}
+
+bool EngineWorld::ScriptHookAnimEquip(std::int64_t id, const std::string& mountName, const std::string& assetPath, const std::string& sliceName) {
+    if (!gActiveWorld || id <= 0 || mountName.empty()) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    return gActiveWorld->anim2dRuntime_.SetEquip(it->second, mountName, assetPath, sliceName);
+}
+
+bool EngineWorld::ScriptHookAnimClearEquip(std::int64_t id, const std::string& mountName) {
+    if (!gActiveWorld || id <= 0 || mountName.empty()) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    return gActiveWorld->anim2dRuntime_.ClearEquip(it->second, mountName);
+}
+
+bool EngineWorld::ScriptHookAnimSetHitstop(std::int64_t id, std::int32_t ticks) {
+    if (!gActiveWorld || id <= 0) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    return gActiveWorld->anim2dRuntime_.SetHitstopTicks(it->second, ticks);
+}
+
+bool EngineWorld::ScriptHookAnimIsInWindow(std::int64_t id, const std::string& kindOrName, const std::string& tag) {
+    if (!gActiveWorld || id <= 0 || kindOrName.empty()) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    if (gActiveWorld->anim2dRuntime_.IsInWindowByName(it->second, kindOrName)) return true;
+    const auto kind = anim2d::WindowKindFromString(kindOrName);
+    return gActiveWorld->anim2dRuntime_.IsInWindow(it->second, kind, tag);
+}
+
+bool EngineWorld::ScriptHookAnimResetTrigger(std::int64_t id, const std::string& name) {
+    if (!gActiveWorld || id <= 0 || name.empty()) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    return gActiveWorld->anim2dRuntime_.ResetTrigger(it->second, name);
+}
+
+bool EngineWorld::ScriptHookAnimSetLayerWeight(std::int64_t id, std::int32_t layerIdx, double weight) {
+    if (!gActiveWorld || id <= 0 || layerIdx < 0) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    return gActiveWorld->anim2dRuntime_.SetLayerWeight(it->second, static_cast<std::uint32_t>(layerIdx), static_cast<float>(weight));
+}
+
+double EngineWorld::ScriptHookAnimGetRootMotionDeltaX(std::int64_t id) {
+    if (!gActiveWorld || id <= 0) return 0.0;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return 0.0;
+    const auto* pose = gActiveWorld->anim2dRuntime_.GetEvaluatedPose(it->second);
+    return pose ? static_cast<double>(pose->rootMotionDeltaX) : 0.0;
+}
+
+double EngineWorld::ScriptHookAnimGetRootMotionDeltaY(std::int64_t id) {
+    if (!gActiveWorld || id <= 0) return 0.0;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return 0.0;
+    const auto* pose = gActiveWorld->anim2dRuntime_.GetEvaluatedPose(it->second);
+    return pose ? static_cast<double>(pose->rootMotionDeltaY) : 0.0;
+}
+
+bool EngineWorld::ScriptHookAnimClearRootMotion(std::int64_t id) {
+    if (!gActiveWorld || id <= 0) return false;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
+    const auto it = gActiveWorld->anim2dInstances_.find(extId);
+    if (it == gActiveWorld->anim2dInstances_.end()) return false;
+    float dx = 0.0f, dy = 0.0f;
+    return gActiveWorld->anim2dRuntime_.ConsumeRootMotionDelta(it->second, dx, dy);
+}
+
 double EngineWorld::ScriptHookGetSocketWorldX(std::int64_t id, const std::string& socketName) {
     if (!gActiveWorld || !gActiveWorld->sceneRuntime_ || id <= 0 || socketName.empty()) return 0.0;
     const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(id));
@@ -2237,6 +2154,98 @@ std::int64_t EngineWorld::ScriptHookInstantiateAnim2D(
     rec->animator2D = a2;
     gActiveWorld->AttachEntityAnimator2D(rec->id, *rec->animator2D);
     return id;
+}
+
+std::int64_t EngineWorld::ScriptHookSpawnAtSocket(
+    std::int64_t entityId,
+    const std::string& socketName,
+    const std::string& assetPath) {
+    if (!gActiveWorld || !gActiveWorld->sceneRuntime_ || entityId <= 0 || assetPath.empty()) return 0;
+    const std::uint64_t extId = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(entityId));
+    const auto reid = gActiveWorld->LookupRuntimeEntity(extId);
+    if (reid == 0) return 0;
+
+    const auto wtr = gActiveWorld->sceneRuntime_->getWorldTransform(reid);
+    double wx = FixedToDouble(wtr.position.x);
+    double wy = FixedToDouble(wtr.position.y);
+    const double wz = FixedToDouble(wtr.position.z);
+    const auto euler = FloatTransform3D::FromDeterministic(wtr).rotationEulerDeg;
+    double worldRotDeg = static_cast<double>(euler.z);
+    bool sockFlipX = false;
+    bool hasSrcDir32 = false;
+    std::int32_t srcDir32 = 16;
+
+    if (const auto aIt = gActiveWorld->anim2dInstances_.find(extId);
+        aIt != gActiveWorld->anim2dInstances_.end() && gActiveWorld->anim2dRuntime_.IsAlive(aIt->second)) {
+        srcDir32 = gActiveWorld->anim2dRuntime_.GetDirectionIndex(aIt->second);
+        hasSrcDir32 = true;
+        if (!socketName.empty()) {
+            anim2d::Anim2DEvaluatedSocket sk{};
+            if (gActiveWorld->anim2dRuntime_.FindEvaluatedSocket(aIt->second, socketName, sk)) {
+                const double rotRad = worldRotDeg * (3.14159265358979323846 / 180.0);
+                const double sx = FixedToDouble(wtr.scale.x);
+                const double sy = FixedToDouble(wtr.scale.y);
+                const double lx = static_cast<double>(sk.localX) * sx;
+                const double ly = static_cast<double>(sk.localY) * sy;
+                wx += (lx * std::cos(rotRad) - ly * std::sin(rotRad));
+                wy += (lx * std::sin(rotRad) + ly * std::cos(rotRad));
+                worldRotDeg += static_cast<double>(sk.rotationDeg);
+                sockFlipX = sk.flipX;
+            }
+        }
+    } else if (const auto* srcRec = gActiveWorld->FindLiveEntityMutable(entityId);
+               srcRec && srcRec->sprite2D.has_value()) {
+        sockFlipX = srcRec->sprite2D->flipX;
+    }
+
+    auto hasExtCi = [](const std::string& path, std::string_view ext) -> bool {
+        if (path.size() < ext.size()) return false;
+        const std::size_t off = path.size() - ext.size();
+        for (std::size_t i = 0u; i < ext.size(); ++i) {
+            const char a = static_cast<char>(std::tolower(static_cast<unsigned char>(path[off + i])));
+            const char b = static_cast<char>(std::tolower(static_cast<unsigned char>(ext[i])));
+            if (a != b) return false;
+        }
+        return true;
+    };
+
+    std::int64_t spawnedId = 0;
+    if (hasExtCi(assetPath, ".anim2d")) {
+        spawnedId = ScriptHookInstantiateAnim2D(assetPath, wx, wy, wz);
+    } else if (hasExtCi(assetPath, ".ascene") || hasExtCi(assetPath, ".aprefab")) {
+        spawnedId = ScriptHookInstantiatePrefab(assetPath, wx, wy, wz);
+    } else {
+        spawnedId = ScriptHookInstantiatePrefab(assetPath, wx, wy, wz);
+        if (spawnedId <= 0) {
+            spawnedId = ScriptHookSpawnEntity(assetPath);
+            if (spawnedId > 0) {
+                (void)ScriptHookSetEntityPosition(spawnedId, wx, wy, wz);
+            }
+        }
+    }
+
+    if (spawnedId <= 0) return 0;
+
+    const std::uint64_t spawnExt = gActiveWorld->NormalizeEntityId(static_cast<std::uint64_t>(spawnedId));
+    if (auto* spawnRec = gActiveWorld->FindLiveEntityMutable(spawnedId)) {
+        if (std::fabs(worldRotDeg) > 1e-4) {
+            spawnRec->localTransform.rotationEulerDeg.z = static_cast<float>(worldRotDeg);
+            if (const auto spawnReid = gActiveWorld->LookupRuntimeEntity(spawnExt); spawnReid != 0) {
+                gActiveWorld->sceneRuntime_->setLocalTransform(spawnReid, spawnRec->localTransform.ToDeterministic());
+            }
+        }
+        if (const auto spAnimIt = gActiveWorld->anim2dInstances_.find(spawnExt);
+            spAnimIt != gActiveWorld->anim2dInstances_.end() && gActiveWorld->anim2dRuntime_.IsAlive(spAnimIt->second)) {
+            if (hasSrcDir32) {
+                (void)gActiveWorld->anim2dRuntime_.SetDirectionIndex(spAnimIt->second, srcDir32);
+                gActiveWorld->SyncAnimator2DEntity(spawnExt);
+            }
+        }
+        if (sockFlipX && spawnRec->sprite2D.has_value() && !spawnRec->sprite2D->flipX) {
+            spawnRec->sprite2D->flipX = true;
+        }
+    }
+    return spawnedId;
 }
 
 bool EngineWorld::ScriptHookAddMotionScene(
@@ -3299,11 +3308,11 @@ void EngineWorld::Shutdown() noexcept {
     }
     anim2dRuntime_.FlushDeferredDestroys();
     anim2dInstances_.clear();
-    animSpriteStates_.clear();
-    animPlayerStates_.clear();
-    animTreeStates_.clear();
+    anim2dHandleToExtId_.clear();
     particleBursts2D_.clear();
     prevMotionHitboxOverlaps_.clear();
+    prevAnimTriggerOverlaps_.clear();
+    firedAnimHitGroups_.clear();
     characterStates2D_.clear();
     characterStates3D_.clear();
     animatorStates3D_.clear();
@@ -4302,12 +4311,10 @@ void EngineWorld::StepPlayFrame(double deltaTime) {
         SyncPhysicsPositionsToSceneRuntime();
     }
 
-    // 3. Scene collider overlap/trigger dispatch, rigidbody solid contacts, and .amob MotionScene step + hitboxes
+    // 3. Scene collider overlap/trigger dispatch & rigidbody solid contacts
     sceneRuntime_->stepPhysics2D();
     sceneRuntime_->stepPhysics3D();
     DispatchSolidPhysicsCallbacks();
-    StepGodot2DAnimationNodes(deltaTime);
-    StepMotionAndDispatchHitboxes(deltaTime);
 
     if (std::isfinite(deltaTime) && deltaTime > 0.0 && cameraTrauma_ > 0.0f) {
         cameraTrauma_ = std::max(0.0f, cameraTrauma_ - static_cast<float>(deltaTime * 1.25));
@@ -4319,7 +4326,7 @@ void EngineWorld::StepPlayFrame(double deltaTime) {
     }
 #endif
 
-    // 4. Deterministic GameplayHost timers/sequences/events + NavAgent3D + Script lifecycle + Animator3D
+    // 4. GameplayHost + NavAgent3D + Script fixedUpdate/update -> Animation & Hitbox Dispatch (0-frame latency) -> lateUpdate
     StepNavAgents3D(deltaTime);
     if (gameplayDriver_ && std::isfinite(deltaTime) && deltaTime > 0.0) {
         realscript::game::SceneGameplayDriver::Options drvOpts{};
@@ -4329,6 +4336,7 @@ void EngineWorld::StepPlayFrame(double deltaTime) {
     }
     sceneRuntime_->fixedUpdate(deltaTime);
     sceneRuntime_->update(deltaTime);
+    StepMotionAndDispatchHitboxes(deltaTime);
     sceneRuntime_->lateUpdate(deltaTime);
     StepSpringArmCameras3D(deltaTime);
     StepAnimators3D(deltaTime);
@@ -4798,7 +4806,52 @@ void EngineWorld::AttachEntityAnimator2D(std::uint64_t extId, const Animator2DDa
     (void)anim2dRuntime_.SetDirectionIndex(h, a2d.directionIndex);
     (void)anim2dRuntime_.SetSpeed(h, a2d.speed);
     (void)anim2dRuntime_.SetPaused(h, !a2d.autoPlay);
+    if (const auto oldIt = anim2dInstances_.find(extId); oldIt != anim2dInstances_.end()) {
+        const std::uint64_t oldKey = (static_cast<std::uint64_t>(oldIt->second.generation) << 32u) | oldIt->second.index;
+        anim2dHandleToExtId_.erase(oldKey);
+        anim2dRuntime_.DestroyInstanceDeferred(oldIt->second);
+    }
     anim2dInstances_[extId] = h;
+    anim2dHandleToExtId_[(static_cast<std::uint64_t>(h.generation) << 32u) | h.index] = extId;
+    // Actor2D unified integration: auto-create default body_box Collider2D and auto-attach controllerScript
+    if (sceneRuntime_) {
+        const auto reid = LookupRuntimeEntity(extId);
+        const auto liveIt = (reid != 0) ? runtimeToLiveIndex_.find(reid) : runtimeToLiveIndex_.end();
+        if (asset->hasBodyBox && liveIt != runtimeToLiveIndex_.end() && liveIt->second < liveEntities_.size()) {
+            auto& rec = liveEntities_[liveIt->second].resolved;
+            if (!rec.collision2D.has_value()) {
+                Collision2DData c2d{};
+                c2d.halfExtents = {std::max(0.01f, asset->bodyHalfW), std::max(0.01f, asset->bodyHalfH)};
+                c2d.offset = {asset->bodyOffsetX, asset->bodyOffsetY};
+                c2d.layerMask = 1u;
+                c2d.isTrigger = false;
+                c2d.disabled = false;
+                rec.collision2D = c2d;
+                realscript::game::SceneCollider2D col{};
+                col.halfExtents = realscript::game::Vec2{
+                    DoubleToFixed(c2d.halfExtents.x),
+                    DoubleToFixed(c2d.halfExtents.y)};
+                col.isTrigger = false;
+                col.layerMask = c2d.layerMask;
+                col.collisionLayer = c2d.layerMask;
+                col.collisionMask = 0xFFFFFFFFu;
+                sceneRuntime_->setEntityCollider2D(reid, col);
+            }
+        }
+        if (!asset->controllerScript.empty() && reid != 0) {
+            const bool alreadyHasScript =
+                (liveIt != runtimeToLiveIndex_.end() && liveIt->second < liveEntities_.size() &&
+                 !liveEntities_[liveIt->second].resolved.scripts.empty());
+            if (!alreadyHasScript) {
+                const std::filesystem::path sp(asset->controllerScript);
+                const std::string typeStem = sp.stem().string();
+                if (!typeStem.empty()) {
+                    ScopedActiveWorld scope(this, lastDeltaTime_);
+                    (void)ScriptHookAttachScript(static_cast<std::int64_t>(extId), typeStem);
+                }
+            }
+        }
+    }
     SyncAnimator2DEntity(extId);
 }
 
@@ -4806,7 +4859,7 @@ void EngineWorld::SyncAnimator2DEntity(std::uint64_t extId) {
     const auto aIt = anim2dInstances_.find(extId);
     if (aIt == anim2dInstances_.end()) return;
     const auto* pose = anim2dRuntime_.GetEvaluatedPose(aIt->second);
-    if (!pose) return;
+    if (!pose || pose->visuals.empty()) return;
     const auto reid = LookupRuntimeEntity(extId);
     if (reid == 0) return;
     const auto liveIt = runtimeToLiveIndex_.find(reid);
@@ -4816,16 +4869,17 @@ void EngineWorld::SyncAnimator2DEntity(std::uint64_t extId) {
     if (!rec.sprite2D.has_value()) {
         rec.sprite2D = SpriteRenderer2D{};
     }
+    const auto& v0 = pose->visuals[0];
     auto& sp = *rec.sprite2D;
-    if (!pose->baseColorPath.empty()) sp.texturePath = pose->baseColorPath;
-    sp.normalMapPath = pose->normalMapPath;
-    sp.emissiveMapPath = pose->emissiveMapPath;
-    sp.sliceName = pose->sliceName;
-    sp.flipX = pose->flipX;
-    sp.flipY = pose->flipY;
-    sp.pivot = {pose->pivotX, pose->pivotY};
-    if (pose->worldWidth > 1e-4f && pose->worldHeight > 1e-4f) {
-        sp.size = {pose->worldWidth, pose->worldHeight};
+    if (!v0.baseColorPath.empty()) sp.texturePath = std::string(v0.baseColorPath);
+    sp.normalMapPath = std::string(v0.normalMapPath);
+    sp.emissiveMapPath = std::string(v0.emissiveMapPath);
+    sp.sliceName = std::string(v0.sliceName);
+    sp.flipX = v0.flipX;
+    sp.flipY = v0.flipY;
+    sp.pivot = {v0.pivotX, v0.pivotY};
+    if (v0.worldWidth > 1e-4f && v0.worldHeight > 1e-4f) {
+        sp.size = {v0.worldWidth, v0.worldHeight};
     }
 }
 
@@ -4940,310 +4994,6 @@ void EngineWorld::SyncSocketMountedChildren(double /*deltaTime*/) {
     }
 }
 
-void EngineWorld::StepGodot2DAnimationNodes(double deltaTime) {
-    if (!sceneRuntime_ || !std::isfinite(deltaTime) || deltaTime < 0.0) return;
-    const float dt = static_cast<float>(deltaTime);
-    ScopedActiveWorld activeScope(this, deltaTime);
-
-    auto splitView = [](std::string_view sv, char delim) {
-        std::vector<std::string_view> out;
-        std::size_t p = 0u;
-        while (p <= sv.size()) {
-            const std::size_t d = sv.find(delim, p);
-            out.push_back(d == std::string_view::npos ? sv.substr(p) : sv.substr(p, d - p));
-            if (d == std::string_view::npos) break;
-            p = d + 1u;
-        }
-        return out;
-    };
-
-    for (std::size_t i = 0u; i < liveEntities_.size(); ++i) {
-        EntityRecord& treeEnt = liveEntities_[i].resolved;
-        if (!treeEnt.animationTree.has_value() || !treeEnt.animationTree->active || !treeEnt.active) continue;
-        const auto& at = *treeEnt.animationTree;
-        auto& rt = animTreeStates_[treeEnt.id];
-        if (!rt.initialized) {
-            rt.currentState = at.initialState.empty() ? "Idle" : at.initialState;
-            rt.stateTimeSec = 0.0f;
-            rt.initialized = true;
-        }
-        rt.stateTimeSec += dt;
-
-        struct TreeTrans { std::string from, to, cond; bool hasExit = false; float exitTime = 1.0f; };
-        struct TreeState { std::string name, kind, clip; };
-        std::vector<TreeState> states;
-        std::vector<TreeTrans> transitions;
-        for (std::string_view blk : splitView(at.treeSpec, ';')) {
-            if (blk.rfind("state:", 0) == 0) {
-                const auto tok = splitView(blk.substr(6u), '|');
-                if (!tok.empty()) {
-                    TreeState st{};
-                    st.name = std::string(tok[0]);
-                    if (tok.size() >= 2u) st.kind = std::string(tok[1]);
-                    if (tok.size() >= 3u) st.clip = std::string(tok[2]);
-                    states.push_back(std::move(st));
-                }
-            } else if (blk.rfind("trans:", 0) == 0) {
-                const auto tok = splitView(blk.substr(6u), '|');
-                if (tok.size() >= 2u) {
-                    TreeTrans tr{};
-                    tr.from = std::string(tok[0]);
-                    tr.to = std::string(tok[1]);
-                    if (tok.size() >= 3u) tr.cond = std::string(tok[2]);
-                    if (tok.size() >= 4u) tr.hasExit = (tok[3] == "1" || tok[3] == "true");
-                    if (tok.size() >= 5u) tr.exitTime = std::strtof(std::string(tok[4]).c_str(), nullptr);
-                    transitions.push_back(std::move(tr));
-                }
-            }
-        }
-
-        const std::int64_t playerNodeId = ScriptHookGetNode(
-            static_cast<std::int64_t>(treeEnt.id),
-            at.animPlayerPath.empty() ? std::string("../AnimationPlayer") : at.animPlayerPath);
-        EntityRecord* playerEnt = (playerNodeId > 0) ? FindLiveEntityMutable(playerNodeId) : nullptr;
-        float clipDur = 1.0f;
-        if (playerEnt && playerEnt->animationPlayer.has_value()) {
-            const auto clips = playerEnt->animationPlayer->ParseClips();
-            for (const auto& c : clips) {
-                if (c.name == playerEnt->animationPlayer->assignedAnimation) {
-                    clipDur = std::max(0.01f, c.durationSec);
-                    break;
-                }
-            }
-        }
-
-        auto evalCond = [&](std::string_view condSv) -> bool {
-            if (condSv.empty()) return true;
-            for (std::string_view part : splitView(condSv, '&')) {
-                while (!part.empty() && part.front() == ' ') part.remove_prefix(1);
-                while (!part.empty() && part.back() == ' ') part.remove_suffix(1);
-                if (part.empty()) continue;
-                const char* ops[] = {">=", "<=", "!=", "==", ">", "<"};
-                bool matchedOp = false;
-                for (const char* op : ops) {
-                    const std::size_t opPos = part.find(op);
-                    if (opPos == std::string_view::npos) continue;
-                    matchedOp = true;
-                    std::string pName(part.substr(0u, opPos));
-                    while (!pName.empty() && pName.back() == ' ') pName.pop_back();
-                    std::string rhs(part.substr(opPos + std::strlen(op)));
-                    while (!rhs.empty() && rhs.front() == ' ') rhs.erase(rhs.begin());
-                    const float lhs = rt.floatParams.count(pName) ? rt.floatParams[pName] : 0.0f;
-                    const float rval = (rhs == "true") ? 1.0f : ((rhs == "false") ? 0.0f : std::strtof(rhs.c_str(), nullptr));
-                    bool ok = false;
-                    if (std::strcmp(op, ">=") == 0) ok = lhs >= rval;
-                    else if (std::strcmp(op, "<=") == 0) ok = lhs <= rval;
-                    else if (std::strcmp(op, "!=") == 0) ok = std::fabs(lhs - rval) > 1e-4f;
-                    else if (std::strcmp(op, "==") == 0) ok = std::fabs(lhs - rval) <= 1e-4f;
-                    else if (std::strcmp(op, ">") == 0) ok = lhs > rval;
-                    else if (std::strcmp(op, "<") == 0) ok = lhs < rval;
-                    if (!ok) return false;
-                    break;
-                }
-                if (!matchedOp) {
-                    std::string pName(part);
-                    const bool trig = rt.triggers.count(pName) > 0u;
-                    const bool bval = rt.boolParams.count(pName) && rt.boolParams[pName];
-                    if (!trig && !bval) return false;
-                }
-            }
-            return true;
-        };
-
-        for (const auto& tr : transitions) {
-            if (tr.from != rt.currentState && tr.from != "*" && tr.from != "AnyState") continue;
-            if (tr.to == rt.currentState) continue;
-            if (tr.hasExit && (rt.stateTimeSec / clipDur) < tr.exitTime) continue;
-            if (evalCond(tr.cond)) {
-                if (!tr.cond.empty()) rt.triggers.erase(tr.cond);
-                rt.currentState = tr.to;
-                rt.stateTimeSec = 0.0f;
-                break;
-            }
-        }
-        rt.triggers.clear();
-
-        if (playerEnt && playerEnt->animationPlayer.has_value()) {
-            std::string targetClip = rt.currentState;
-            for (const auto& st : states) {
-                if (st.name == rt.currentState && !st.clip.empty()) {
-                    targetClip = st.clip;
-                    break;
-                }
-            }
-            if (!targetClip.empty() && playerEnt->animationPlayer->assignedAnimation != targetClip) {
-                (void)ScriptHookAnimPlayerPlay(playerNodeId, targetClip, playerEnt->animationPlayer->speedScale);
-            }
-        }
-    }
-
-    for (std::size_t i = 0u; i < liveEntities_.size(); ++i) {
-        EntityRecord& apEnt = liveEntities_[i].resolved;
-        if (!apEnt.animationPlayer.has_value() || !apEnt.active) continue;
-        auto& ap = *apEnt.animationPlayer;
-        auto& apRt = animPlayerStates_[apEnt.id];
-        if (!apRt.initialized) {
-            apRt.initialized = true;
-            if (ap.assignedAnimation.empty() && !ap.autoplay.empty()) {
-                ap.assignedAnimation = ap.autoplay;
-                ap.playing = true;
-            }
-        }
-        if (!ap.playing || ap.assignedAnimation.empty()) continue;
-
-        const auto clips = ap.ParseClips();
-        const AnimationPlayerClip* activeClip = nullptr;
-        for (const auto& c : clips) {
-            if (c.name == ap.assignedAnimation) { activeClip = &c; break; }
-        }
-        if (!activeClip) continue;
-
-        const float dur = std::max(0.01f, activeClip->durationSec);
-        const float prevT = (apRt.lastClipName == activeClip->name && apRt.prevTimeSec >= 0.0f) ? apRt.prevTimeSec : -1e-4f;
-        ap.currentTimeSec += dt * std::max(0.0f, ap.speedScale);
-        if (ap.currentTimeSec >= dur) {
-            if (activeClip->loopMode == 1) {
-                ap.currentTimeSec = std::fmod(ap.currentTimeSec, dur);
-            } else {
-                ap.currentTimeSec = dur;
-                ap.playing = false;
-            }
-        }
-        const float curT = ap.currentTimeSec;
-        apRt.prevTimeSec = curT;
-        apRt.lastClipName = activeClip->name;
-
-        const std::int64_t rootNodeId = ScriptHookGetNode(
-            static_cast<std::int64_t>(apEnt.id),
-            ap.rootNodePath.empty() ? std::string("..") : ap.rootNodePath);
-
-        for (const auto& trk : activeClip->tracks) {
-            if (trk.keys.empty()) continue;
-            if (trk.nodePath == "@method") {
-                for (const auto& k : trk.keys) {
-                    const bool crossed = (curT >= prevT)
-                        ? (k.timeSec > prevT && k.timeSec <= curT)
-                        : (k.timeSec > prevT || k.timeSec <= curT);
-                    if (crossed && rootNodeId > 0) {
-                        if (const auto reid = LookupRuntimeEntity(static_cast<std::uint64_t>(rootNodeId)); reid != 0) {
-                            (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{
-                                reid, trk.propPath, {realscript::runtime::Value{k.value}}});
-                        }
-                    }
-                }
-                continue;
-            }
-            if (trk.nodePath == "@audio") {
-                for (const auto& k : trk.keys) {
-                    const bool crossed = (curT >= prevT)
-                        ? (k.timeSec > prevT && k.timeSec <= curT)
-                        : (k.timeSec > prevT || k.timeSec <= curT);
-                    if (crossed) {
-                        const double vol = k.value.empty() ? 1.0 : std::clamp(std::strtod(k.value.c_str(), nullptr), 0.0, 2.0);
-                        (void)ScriptHookPlayAudio(trk.propPath, vol, false);
-                    }
-                }
-                continue;
-            }
-
-            const AnimationPlayerTrackKey* bestKey = nullptr;
-            for (const auto& k : trk.keys) {
-                if (k.timeSec <= curT + 1e-5f && (!bestKey || k.timeSec >= bestKey->timeSec)) {
-                    bestKey = &k;
-                }
-            }
-            if (!bestKey) continue;
-
-            const std::int64_t targetId = ScriptHookGetNode(rootNodeId > 0 ? rootNodeId : static_cast<std::int64_t>(apEnt.id), trk.nodePath);
-            EntityRecord* targetRec = (targetId > 0) ? FindLiveEntityMutable(targetId) : nullptr;
-            if (!targetRec) continue;
-
-            const std::string& p = trk.propPath;
-            const std::string& v = bestKey->value;
-            if (p == "visible" || p == "active") {
-                (void)ScriptHookSetEntityActive(targetId, v == "true" || v == "1");
-            } else if (p == "disabled") {
-                (void)ScriptHookSetCollisionDisabled2D(targetId, v == "true" || v == "1");
-            } else if (p == "animation") {
-                (void)ScriptHookAnimSpritePlay(targetId, v);
-            } else if (p == "frame") {
-                (void)ScriptHookAnimSpriteSetFrame(targetId, std::atoi(v.c_str()));
-            } else if (p == "flip_h" && targetRec->animatedSprite2D.has_value()) {
-                targetRec->animatedSprite2D->flipH = (v == "true" || v == "1");
-            } else if (p == "slice" && targetRec->sprite2D.has_value()) {
-                targetRec->sprite2D->sliceName = v;
-            } else if (p == "position") {
-                const auto coords = splitView(v, ',');
-                if (coords.size() >= 2u) {
-                    const double px = std::strtod(std::string(coords[0]).c_str(), nullptr);
-                    const double py = std::strtod(std::string(coords[1]).c_str(), nullptr);
-                    const double pz = coords.size() >= 3u ? std::strtod(std::string(coords[2]).c_str(), nullptr) : targetRec->localTransform.position.z;
-                    (void)ScriptHookSetEntityPosition(targetId, px, py, pz);
-                }
-            } else if (p == "rotation_z") {
-                (void)ScriptHookSetEntityRotationZ(targetId, std::strtod(v.c_str(), nullptr));
-            } else if (p == "scale") {
-                const auto coords = splitView(v, ',');
-                if (coords.size() >= 2u) {
-                    const double sx = std::strtod(std::string(coords[0]).c_str(), nullptr);
-                    const double sy = std::strtod(std::string(coords[1]).c_str(), nullptr);
-                    const double sz = coords.size() >= 3u ? std::strtod(std::string(coords[2]).c_str(), nullptr) : targetRec->localTransform.scale.z;
-                    (void)ScriptHookSetEntityScale(targetId, sx, sy, sz);
-                }
-            }
-        }
-    }
-
-    for (std::size_t i = 0u; i < liveEntities_.size(); ++i) {
-        EntityRecord& spEnt = liveEntities_[i].resolved;
-        if (!spEnt.animatedSprite2D.has_value() || !spEnt.active) continue;
-        auto& as = *spEnt.animatedSprite2D;
-        if (!as.playing || as.speedScale <= 0.0f) continue;
-
-        const auto seqs = as.ParseSequences();
-        const AnimatedSprite2DSequence* seq = nullptr;
-        for (const auto& s : seqs) {
-            if (s.name == as.animation) { seq = &s; break; }
-        }
-        if (!seq && !seqs.empty()) seq = &seqs[0];
-        if (!seq || seq->frames.size() <= 1u) continue;
-
-        auto& rt = animSpriteStates_[spEnt.id];
-        if (rt.lastAnimation != seq->name) {
-            rt.lastAnimation = seq->name;
-            rt.frameTimerSec = 0.0f;
-            rt.pingPongDir = 1;
-            as.frame = std::clamp(as.frame, 0, static_cast<int>(seq->frames.size()) - 1);
-        }
-
-        rt.frameTimerSec += dt * as.speedScale;
-        const int curIdx = std::clamp(as.frame, 0, static_cast<int>(seq->frames.size()) - 1);
-        const float frameDur = (1.0f / std::max(0.1f, seq->fps)) * std::max(0.05f, seq->frames[static_cast<std::size_t>(curIdx)].durationScale);
-        if (rt.frameTimerSec >= frameDur) {
-            rt.frameTimerSec -= frameDur;
-            if (seq->loopMode == 2) {
-                int nextIdx = curIdx + rt.pingPongDir;
-                if (nextIdx >= static_cast<int>(seq->frames.size())) {
-                    rt.pingPongDir = -1;
-                    nextIdx = std::max(0, static_cast<int>(seq->frames.size()) - 2);
-                } else if (nextIdx < 0) {
-                    rt.pingPongDir = 1;
-                    nextIdx = std::min(1, static_cast<int>(seq->frames.size()) - 1);
-                }
-                as.frame = nextIdx;
-            } else if (seq->loopMode == 1) {
-                as.frame = (curIdx + 1) % static_cast<int>(seq->frames.size());
-            } else {
-                if (curIdx + 1 < static_cast<int>(seq->frames.size())) {
-                    as.frame = curIdx + 1;
-                } else {
-                    as.playing = false;
-                }
-            }
-        }
-    }
-}
-
 void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
     motionRuntime_.FlushDeferredDestroys();
     anim2dRuntime_.FlushDeferredDestroys();
@@ -5329,8 +5079,11 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
         (void)anim2dRuntime_.StepDeterministic(static_cast<float>(deltaTime));
     }
 
-    for (const auto& [extId, _] : anim2dInstances_) {
-        SyncAnimator2DEntity(extId);
+    for (const auto& [extId, handle2d] : anim2dInstances_) {
+        if (anim2dRuntime_.GetIdleState(handle2d) != anim2d::Anim2DIdleState::Sleeping ||
+            anim2dRuntime_.IsPoseDirty(handle2d)) {
+            SyncAnimator2DEntity(extId);
+        }
     }
 
     SyncSocketMountedChildren(deltaTime);
@@ -5361,99 +5114,103 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
         motionRuntime_.ClearEvents();
     }
 
-    // Dispatch events from Animator2D (.anim2d) -> Entity script OnAnimEvent + child SocketMount triggers
+    // Dispatch events from Animator2D (.anim2d v3) -> OnAnimEvent, direct callMethod, SpawnAtSocket & child triggers
     if (anim2dRuntime_.EventCount() > 0u && anim2dRuntime_.EventsData() != nullptr) {
         const std::size_t ev2Count = anim2dRuntime_.EventCount();
         const auto* ev2Data = anim2dRuntime_.EventsData();
         for (std::size_t ei = 0u; ei < ev2Count; ++ei) {
             const auto& ev = ev2Data[ei];
-            std::uint64_t srcExt = 0u;
-            for (const auto& [eid, h] : anim2dInstances_) {
-                if (h == ev.source) {
-                    srcExt = eid;
-                    break;
+            const std::uint64_t hKey = (static_cast<std::uint64_t>(ev.source.generation) << 32u) | ev.source.index;
+            const auto revIt = anim2dHandleToExtId_.find(hKey);
+            const std::uint64_t srcExt = (revIt != anim2dHandleToExtId_.end()) ? revIt->second : 0u;
+            if (srcExt == 0u) continue;
+            if (!ev.name.empty()) {
+                (void)EmitSceneSignal(srcExt, ev.name);
+                if (const auto reid = LookupRuntimeEntity(srcExt); reid != 0) {
+                    const bool dispatched4 = sceneRuntime_->dispatch(realscript::game::ScriptEvent{
+                        reid,
+                        "OnAnimEvent",
+                        {
+                            realscript::runtime::Value{ev.name},
+                            realscript::runtime::Value{static_cast<std::int64_t>(ev.intArg)},
+                            realscript::runtime::Value{static_cast<double>(ev.floatArg)},
+                            realscript::runtime::Value{ev.stringArg},
+                        }});
+                    if (!dispatched4) {
+                        (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{
+                            reid,
+                            "OnAnimEvent",
+                            {
+                                realscript::runtime::Value{ev.name},
+                                realscript::runtime::Value{static_cast<std::int64_t>(ev.intArg)},
+                                realscript::runtime::Value{ev.stringArg},
+                            }});
+                    }
+                }
+                for (std::size_t li = 0u; li < liveEntities_.size(); ++li) {
+                    const auto& childRec = liveEntities_[li].resolved;
+                    if (!childRec.socket2D.has_value() || childRec.parentId == 0u) continue;
+                    if (NormalizeEntityId(childRec.parentId) != srcExt) continue;
+                    if (childRec.socket2D->triggerEvent != ev.name) continue;
+                    if (childRec.particleEmitter2D.has_value()) {
+                        const int n = std::max(1, childRec.particleEmitter2D->burstCount > 0 ? childRec.particleEmitter2D->burstCount : 6);
+                        (void)ScriptHookParticleEmitBurst(static_cast<std::int64_t>(childRec.id), n);
+                    }
+                    if (const auto childAnimIt = anim2dInstances_.find(childRec.id);
+                        childAnimIt != anim2dInstances_.end()) {
+                        (void)anim2dRuntime_.FireTrigger(childAnimIt->second, ev.name);
+                    }
                 }
             }
-            if (srcExt == 0u || ev.name.empty()) continue;
-            (void)EmitSceneSignal(srcExt, ev.name);
-            if (const auto reid = LookupRuntimeEntity(srcExt); reid != 0) {
-                (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{
-                    reid,
-                    "OnAnimEvent",
-                    {
-                        realscript::runtime::Value{ev.name},
-                        realscript::runtime::Value{static_cast<std::int64_t>(ev.intArg)},
-                        realscript::runtime::Value{static_cast<double>(ev.floatArg)},
-                        realscript::runtime::Value{ev.stringArg},
-                    }});
+            if (!ev.callMethod.empty()) {
+                if (const auto reid = LookupRuntimeEntity(srcExt); reid != 0) {
+                    if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{
+                            reid, ev.callMethod, {realscript::runtime::Value{ev.stringArg}}})) {
+                        (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{reid, ev.callMethod, {}});
+                    }
+                }
             }
-            // Auto-trigger mounted child ParticleEmitter2D / Animator2D listening to this event name
-            for (std::size_t li = 0u; li < liveEntities_.size(); ++li) {
-                const auto& childRec = liveEntities_[li].resolved;
-                if (!childRec.socket2D.has_value() || childRec.parentId == 0u) continue;
-                if (NormalizeEntityId(childRec.parentId) != srcExt) continue;
-                if (childRec.socket2D->triggerEvent != ev.name) continue;
-                if (childRec.particleEmitter2D.has_value()) {
-                    const int n = std::max(1, childRec.particleEmitter2D->burstCount > 0 ? childRec.particleEmitter2D->burstCount : 6);
-                    (void)ScriptHookParticleEmitBurst(static_cast<std::int64_t>(childRec.id), n);
-                }
-                if (const auto childAnimIt = anim2dInstances_.find(childRec.id);
-                    childAnimIt != anim2dInstances_.end()) {
-                    (void)anim2dRuntime_.FireTrigger(childAnimIt->second, ev.name);
-                }
+            if (!ev.spawnAsset.empty()) {
+                (void)ScriptHookSpawnAtSocket(static_cast<std::int64_t>(srcExt), ev.spawnMount, ev.spawnAsset);
             }
         }
         anim2dRuntime_.ClearEvents();
     }
 
-    // Dispatch Anim2D Script Actions (PlaySound / SetVelocity / SpawnFX / CallMethod)
-    if (anim2dRuntime_.ScriptActionCount() > 0u && anim2dRuntime_.ScriptActionsData() != nullptr) {
-        const std::size_t saCount = anim2dRuntime_.ScriptActionCount();
-        const auto* saData = anim2dRuntime_.ScriptActionsData();
-        for (std::size_t si = 0u; si < saCount; ++si) {
-            const auto& fsa = saData[si];
-            std::uint64_t srcExt = 0u;
-            for (const auto& [eid, h] : anim2dInstances_) {
-                if (h == fsa.source) {
-                    srcExt = eid;
-                    break;
-                }
-            }
-            if (srcExt == 0u) continue;
-            const auto& act = fsa.action;
-            if (act.kind == anim2d::Anim2DScriptActionKind::PlaySound) {
-                if (!act.target.empty()) {
-                    const double vol = (act.argX > 0.0f) ? static_cast<double>(std::clamp(act.argX, 0.0f, 1.0f)) : 1.0;
-                    (void)ScriptHookPlayAudio(act.target, vol, false);
-                }
-            } else if (act.kind == anim2d::Anim2DScriptActionKind::SetVelocity) {
-                (void)ScriptHookSetVelocity2D(static_cast<std::int64_t>(srcExt), static_cast<double>(act.argX), static_cast<double>(act.argY));
-            } else if (act.kind == anim2d::Anim2DScriptActionKind::SpawnFX) {
-                if (!act.target.empty()) {
-                    (void)EmitSceneSignal(srcExt, act.target);
-                }
-            } else if (act.kind == anim2d::Anim2DScriptActionKind::CallMethod) {
-                if (const auto reid = LookupRuntimeEntity(srcExt); reid != 0) {
-                    const std::string method = !act.target.empty() ? act.target : act.name;
-                    if (!method.empty()) {
-                        (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{
-                            reid,
-                            method,
-                            {realscript::runtime::Value{act.argStr}}});
-                    }
-                }
+    // Dispatch Anim2D Audio Clips (forwarding both volume & pitch curves to AudioEngine)
+    if (anim2dRuntime_.AudioCount() > 0u && anim2dRuntime_.AudiosData() != nullptr) {
+        const std::size_t aCount = anim2dRuntime_.AudioCount();
+        const auto* aData = anim2dRuntime_.AudiosData();
+        for (std::size_t ai = 0u; ai < aCount; ++ai) {
+            const auto& fa = aData[ai];
+            if (!fa.audioPath.empty()) {
+                AudioPlayOptions opts{};
+                opts.volume = std::clamp(fa.volume, 0.0f, 2.0f);
+                opts.pitch = std::clamp(fa.pitch, 0.1f, 4.0f);
+                opts.loop = false;
+                opts.bus = AudioBus::SFX;
+                const std::string resolved = ResolveRuntimeAssetPath(fa.audioPath);
+                (void)Audio().Play(resolved, opts);
             }
         }
-        anim2dRuntime_.ClearScriptActions();
+        anim2dRuntime_.ClearAudios();
     }
 
-    // Bone-driven Hitbox / Hurtbox / Physics2D narrow-phase evaluation
+    // Bone-driven Hitbox / Hurtbox / Trigger / Physics2D narrow-phase evaluation
+    struct ColliderCombatMeta {
+        std::string name;
+        std::string damageTag;
+        std::int32_t hitGroup = 0;
+        std::int32_t hitstopTicks = 0;
+        std::uint32_t stateEpoch = 0u;
+    };
     struct EntityMotionColliders {
         std::uint64_t extId = 0u;
         std::vector<aero::motion::MotionWorldCollider> colliders;
+        std::vector<ColliderCombatMeta> meta;
     };
     std::vector<EntityMotionColliders> activeSets;
-    activeSets.reserve(motionInstances_.size());
+    activeSets.reserve(motionInstances_.size() + anim2dInstances_.size());
 
     for (const auto& [extId, handle] : motionInstances_) {
         if (!motionRuntime_.IsAlive(handle)) continue;
@@ -5485,12 +5242,23 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
             wy + centerOffY * invPpu,
             set.colliders);
         if (!set.colliders.empty()) {
+            set.meta.reserve(set.colliders.size());
+            for (const auto& wc : set.colliders) {
+                ColliderCombatMeta cm{};
+                cm.name = wc.name.empty() ? std::string("Hitbox") : std::string(wc.name);
+                set.meta.push_back(std::move(cm));
+            }
             activeSets.push_back(std::move(set));
         }
     }
 
-    // Also evaluate colliders from Animator2D instances
-    for (const auto& [extId, handle2d] : anim2dInstances_) {
+    // Also evaluate colliders from Animator2D instances in deterministic sorted extId order
+    std::vector<std::uint64_t> sortedAnim2dIds;
+    sortedAnim2dIds.reserve(anim2dInstances_.size());
+    for (const auto& [extId, _] : anim2dInstances_) sortedAnim2dIds.push_back(extId);
+    std::sort(sortedAnim2dIds.begin(), sortedAnim2dIds.end());
+    for (const std::uint64_t extId : sortedAnim2dIds) {
+        const auto handle2d = anim2dInstances_.at(extId);
         if (!anim2dRuntime_.IsAlive(handle2d)) continue;
         const auto reid = LookupRuntimeEntity(extId);
         if (reid == 0 || !sceneRuntime_->isActiveInHierarchy(reid)) continue;
@@ -5506,6 +5274,7 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
         const float sy = static_cast<float>(FixedToDouble(wtr.scale.y));
         const auto euler = FloatTransform3D::FromDeterministic(wtr).rotationEulerDeg;
         const float rotRad = static_cast<float>(euler.z * (3.14159265358979323846 / 180.0));
+        const std::uint32_t stateEpoch = anim2dRuntime_.GetStateEpoch(handle2d, 0u);
 
         std::vector<anim2d::Anim2DWorldCollider> cols2d;
         anim2dRuntime_.CollectWorldColliders(handle2d, wx, wy, rotRad, sx, sy, cols2d);
@@ -5513,6 +5282,7 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
             EntityMotionColliders set{};
             set.extId = extId;
             set.colliders.reserve(cols2d.size());
+            set.meta.reserve(cols2d.size());
             for (const auto& c2 : cols2d) {
                 aero::motion::MotionWorldCollider wc{};
                 wc.shape = (c2.shape == anim2d::Anim2DColliderShape::Aabb)
@@ -5537,6 +5307,13 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
                 wc.aabbMaxX = wc.centerX + extX;
                 wc.aabbMaxY = wc.centerY + extY;
                 set.colliders.push_back(wc);
+                ColliderCombatMeta cm{};
+                cm.name = c2.name.empty() ? std::string("Hitbox") : c2.name;
+                cm.damageTag = c2.damageTag;
+                cm.hitGroup = c2.hitGroup;
+                cm.hitstopTicks = c2.hitstopTicks;
+                cm.stateEpoch = stateEpoch;
+                set.meta.push_back(std::move(cm));
             }
             activeSets.push_back(std::move(set));
         }
@@ -5581,29 +5358,59 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
         EntityMotionColliders set{};
         set.extId = (e.parentId != 0u) ? NormalizeEntityId(e.parentId) : e.id;
         set.colliders.push_back(wc);
+        ColliderCombatMeta cm{};
+        cm.name = e.name.empty() ? std::string("Hitbox") : e.name;
+        set.meta.push_back(std::move(cm));
         activeSets.push_back(std::move(set));
     }
 
-    std::set<std::pair<std::uint64_t, std::uint64_t>> currHits;
+    struct HitRecordMeta {
+        std::string damageTag;
+        std::int32_t hitGroup = 0;
+        std::int32_t hitstopTicks = 0;
+        std::uint32_t stateEpoch = 0u;
+    };
+    std::map<HitboxOverlapKey, HitRecordMeta> currHits;
+    std::set<HitboxOverlapKey> currTriggers;
+
     for (std::size_t ia = 0u; ia < activeSets.size(); ++ia) {
         const auto& setA = activeSets[ia];
-        for (const auto& colA : setA.colliders) {
-            if (colA.role != 0u) continue; // Role 0 = Hitbox
+        for (std::size_t ciA = 0u; ciA < setA.colliders.size(); ++ciA) {
+            const auto& colA = setA.colliders[ciA];
+            if (colA.role != 0u && colA.role != 2u) continue; // Role 0 = Hitbox, Role 2 = Trigger
+            const bool isTrigger = (colA.role == 2u);
+            const ColliderCombatMeta& cm = (ciA < setA.meta.size()) ? setA.meta[ciA] : ColliderCombatMeta{};
+            const std::string& boxName = !cm.name.empty() ? cm.name : (isTrigger ? std::string("Trigger") : std::string("Hitbox"));
 
-            // Hitbox vs other MotionActor Hurtbox (Role 1)
+            auto recordOverlap = [&](std::uint64_t targetExt) {
+                HitboxOverlapKey key{setA.extId, targetExt, boxName};
+                if (isTrigger) {
+                    currTriggers.insert(std::move(key));
+                } else {
+                    currHits.emplace(std::move(key), HitRecordMeta{cm.damageTag, cm.hitGroup, cm.hitstopTicks, cm.stateEpoch});
+                }
+            };
+
+            // Hitbox/Trigger vs other MotionActor / Animator2D / Collision2D Hurtbox (Role 1)
             for (std::size_t ib = 0u; ib < activeSets.size(); ++ib) {
                 if (ia == ib) continue;
                 const auto& setB = activeSets[ib];
+                if (setB.extId == setA.extId) continue;
                 for (const auto& colB : setB.colliders) {
                     if (colB.role != 1u || ((colA.layerMask & colB.layerMask) == 0u)) continue;
+                    // Fast AABB broadphase reject before SAT narrow-phase
+                    if (colA.aabbMaxX < colB.aabbMinX || colA.aabbMinX > colB.aabbMaxX ||
+                        colA.aabbMaxY < colB.aabbMinY || colA.aabbMinY > colB.aabbMaxY) {
+                        continue;
+                    }
                     float cx = 0.0f, cy = 0.0f, pen = 0.0f;
                     if (aero::motion::UnifiedMotionRuntime::TestColliderOverlap(colA, colB, cx, cy, pen)) {
-                        currHits.insert({setA.extId, setB.extId});
+                        recordOverlap(setB.extId);
                     }
                 }
             }
 
-            // Hitbox vs PhysicsWorld 2D Colliders
+            // Hitbox/Trigger vs PhysicsWorld 2D Colliders
             const double cx = 0.5 * (static_cast<double>(colA.aabbMinX) + static_cast<double>(colA.aabbMaxX));
             const double cy = 0.5 * (static_cast<double>(colA.aabbMinY) + static_cast<double>(colA.aabbMaxY));
             const double hx = std::max(0.01, 0.5 * (static_cast<double>(colA.aabbMaxX) - static_cast<double>(colA.aabbMinX)));
@@ -5613,33 +5420,110 @@ void EngineWorld::StepMotionAndDispatchHitboxes(double deltaTime) {
             for (const std::uint64_t rawHitId : overlapped) {
                 const std::uint64_t targetExt = NormalizeEntityId(rawHitId);
                 if (targetExt != setA.extId && targetExt != 0u) {
-                    currHits.insert({setA.extId, targetExt});
+                    recordOverlap(targetExt);
                 }
             }
         }
     }
 
-    for (const auto& hitPair : currHits) {
-        if (prevMotionHitboxOverlaps_.find(hitPair) == prevMotionHitboxOverlaps_.end()) {
-            if (const auto reidA = LookupRuntimeEntity(hitPair.first); reidA != 0) {
-                const auto otherLong = realscript::runtime::Value{
-                    realscript::runtime::LongValue{static_cast<std::int64_t>(hitPair.second)}};
-                if (sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxEnter", {otherLong}}) == 0u) {
-                    (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{
-                        reidA, "OnHitboxEnter", {realscript::runtime::Value{static_cast<std::int64_t>(hitPair.second)}}});
+    // Prune stale HitGroup records from older attack epochs
+    for (auto hgIt = firedAnimHitGroups_.begin(); hgIt != firedAnimHitGroups_.end();) {
+        const auto aIt = anim2dInstances_.find(hgIt->attackerExtId);
+        if (aIt == anim2dInstances_.end() ||
+            anim2dRuntime_.GetStateEpoch(aIt->second, 0u) != hgIt->attackEpoch) {
+            hgIt = firedAnimHitGroups_.erase(hgIt);
+        } else {
+            ++hgIt;
+        }
+    }
+
+    std::set<HitboxOverlapKey> nextPrevHits;
+    for (const auto& [hit, meta] : currHits) {
+        nextPrevHits.insert(hit);
+        if (prevMotionHitboxOverlaps_.find(hit) != prevMotionHitboxOverlaps_.end()) {
+            continue;
+        }
+        // HitGroup deduplication: multiple hitboxes sharing a non-zero hitGroup in the same attack epoch hit each target once
+        if (meta.hitGroup != 0) {
+            const HitboxGroupKey gKey{hit.attackerExtId, hit.targetExtId, meta.stateEpoch, meta.hitGroup};
+            if (firedAnimHitGroups_.find(gKey) != firedAnimHitGroups_.end()) {
+                continue;
+            }
+            firedAnimHitGroups_.insert(gKey);
+        }
+        // Apply automatic combat hitstop ticks to attacker & defender Animator2D instances
+        if (meta.hitstopTicks > 0) {
+            if (const auto aIt = anim2dInstances_.find(hit.attackerExtId); aIt != anim2dInstances_.end()) {
+                const std::int32_t cur = anim2dRuntime_.GetHitstopTicks(aIt->second);
+                (void)anim2dRuntime_.SetHitstopTicks(aIt->second, std::max(cur, meta.hitstopTicks));
+            }
+            if (const auto dIt = anim2dInstances_.find(hit.targetExtId); dIt != anim2dInstances_.end()) {
+                const std::int32_t cur = anim2dRuntime_.GetHitstopTicks(dIt->second);
+                (void)anim2dRuntime_.SetHitstopTicks(dIt->second, std::max(cur, meta.hitstopTicks));
+            }
+        }
+        const auto hitboxNameVal = realscript::runtime::Value{hit.hitboxName};
+        const auto damageTagVal = realscript::runtime::Value{meta.damageTag};
+        if (const auto reidA = LookupRuntimeEntity(hit.attackerExtId); reidA != 0) {
+            const auto otherLong = realscript::runtime::Value{
+                realscript::runtime::LongValue{static_cast<std::int64_t>(hit.targetExtId)}};
+            const auto otherInt = realscript::runtime::Value{static_cast<std::int64_t>(hit.targetExtId)};
+            // Primary v3/v4 callback: OnHitboxHit(long targetEntityId, string hitboxName, string damageTag)
+            if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxHit", {otherLong, hitboxNameVal, damageTagVal}})) {
+                if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxHit", {otherLong, hitboxNameVal}})) {
+                    if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxHit", {otherInt, hitboxNameVal}})) {
+                        (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxHit", {otherLong}});
+                    }
                 }
             }
-            if (const auto reidB = LookupRuntimeEntity(hitPair.second); reidB != 0) {
-                const auto srcLong = realscript::runtime::Value{
-                    realscript::runtime::LongValue{static_cast<std::int64_t>(hitPair.first)}};
-                if (sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidB, "OnHurtboxHit", {srcLong}}) == 0u) {
-                    (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{
-                        reidB, "OnHurtboxHit", {realscript::runtime::Value{static_cast<std::int64_t>(hitPair.first)}}});
+            // Legacy compatibility callback: OnHitboxEnter(long otherEntityId)
+            if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxEnter", {otherLong}})) {
+                (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnHitboxEnter", {otherInt}});
+            }
+        }
+        if (const auto reidB = LookupRuntimeEntity(hit.targetExtId); reidB != 0) {
+            const auto srcLong = realscript::runtime::Value{
+                realscript::runtime::LongValue{static_cast<std::int64_t>(hit.attackerExtId)}};
+            const auto srcInt = realscript::runtime::Value{static_cast<std::int64_t>(hit.attackerExtId)};
+            if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidB, "OnHurtboxHit", {srcLong, hitboxNameVal, damageTagVal}})) {
+                if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidB, "OnHurtboxHit", {srcLong, hitboxNameVal}})) {
+                    if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidB, "OnHurtboxHit", {srcInt, hitboxNameVal}})) {
+                        if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidB, "OnHurtboxHit", {srcLong}})) {
+                            (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidB, "OnHurtboxHit", {srcInt}});
+                        }
+                    }
                 }
             }
         }
     }
-    prevMotionHitboxOverlaps_ = std::move(currHits);
+    prevMotionHitboxOverlaps_ = std::move(nextPrevHits);
+
+    // Distinct Anim2D Trigger mount enter/exit dispatch (never conflated with Hitbox)
+    for (const auto& trig : currTriggers) {
+        if (prevAnimTriggerOverlaps_.find(trig) == prevAnimTriggerOverlaps_.end()) {
+            const auto trigNameVal = realscript::runtime::Value{trig.hitboxName};
+            if (const auto reidA = LookupRuntimeEntity(trig.attackerExtId); reidA != 0) {
+                const auto otherLong = realscript::runtime::Value{
+                    realscript::runtime::LongValue{static_cast<std::int64_t>(trig.targetExtId)}};
+                if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnAnimTriggerEnter", {otherLong, trigNameVal}})) {
+                    (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnAnimTriggerEnter", {otherLong}});
+                }
+            }
+        }
+    }
+    for (const auto& prevTrig : prevAnimTriggerOverlaps_) {
+        if (currTriggers.find(prevTrig) == currTriggers.end()) {
+            const auto trigNameVal = realscript::runtime::Value{prevTrig.hitboxName};
+            if (const auto reidA = LookupRuntimeEntity(prevTrig.attackerExtId); reidA != 0) {
+                const auto otherLong = realscript::runtime::Value{
+                    realscript::runtime::LongValue{static_cast<std::int64_t>(prevTrig.targetExtId)}};
+                if (!sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnAnimTriggerExit", {otherLong, trigNameVal}})) {
+                    (void)sceneRuntime_->dispatch(realscript::game::ScriptEvent{reidA, "OnAnimTriggerExit", {otherLong}});
+                }
+            }
+        }
+    }
+    prevAnimTriggerOverlaps_ = std::move(currTriggers);
 }
 
 void EngineWorld::RebuildTilemapColliderStrips() {

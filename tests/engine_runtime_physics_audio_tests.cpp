@@ -2156,17 +2156,6 @@ void TestUpdateTexture2DAndBatch2DSync() {
         CHECK(spritePx[idx + 0u] > 150u && spritePx[idx + 1u] < 60u && spritePx[idx + 2u] > 90u);
     }
 
-    AnimationPlayerData playerTracks;
-    AnimationPlayerClip clip;
-    clip.tracks.push_back(AnimationPlayerTrack{"Body", "scale", {{0.0f, "1,2,3"}, {0.5f, "4,5,6"}}});
-    playerTracks.SetClips({clip});
-    const auto parsedClips = playerTracks.ParseClips();
-    CHECK(parsedClips.size() == 1u && parsedClips[0].tracks.size() == 1u);
-    if (parsedClips.size() == 1u && parsedClips[0].tracks.size() == 1u) {
-        const auto& keys = parsedClips[0].tracks[0].keys;
-        CHECK(keys.size() == 2u && keys[0].value == "1,2,3" && keys[1].value == "4,5,6");
-    }
-
     // 2. Verify the scripting hooks under Zero-RTTI (/GR-).
     realscript::game::GameApi emptyApi = realscript::game::createIsolatedGameApi();
     RegisterEngineScriptBindings(emptyApi);
@@ -2653,41 +2642,43 @@ void TestAnimator2DComposedTankAndSocketParticles() {
 
     {
         std::ofstream f(tmpDir / "anims" / "TankChassis.anim2d", std::ios::binary | std::ios::trunc);
-        f << "@aero-anim2d version=1\n"
-          << "actor name=\"TankChassis\" default_state=\"Tank_Idle\" ppu=100 default_fps=10\n"
-          << "material name=\"body\" base=\"textures/tank_body.png\" packed_maps=true lit2d=true use_mask_tint=true blend=Alpha\n"
-          << "socket_default name=\"turret\" x=0.05 y=0.10 rot=0.0 order=4 visible=true inherit_flipx=true\n"
+        f << "@aero-anim2d version=3\n"
+          << "actor name=\"TankChassis\" default_state=\"Tank_Idle\" default_slot=\"body\" ppu=100 fps=10\n"
+          << "slot name=\"body\" tex=\"textures/tank_body.png\" packed_maps=true lit2d=true use_mask_tint=true blend=Alpha\n"
           << "param name=\"Siege\" kind=Bool default=false\n"
-          << "clip name=\"Tank_Idle\" dir_mode=Way17FlipX loop=Loop fps=10 material=\"body\"\n"
-          << "  dir_row frame=0 slices=\"b0,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16\"\n"
-          << "clip name=\"Deploy\" dir_mode=Single loop=OneShot fps=10 material=\"body\"\n"
-          << "  dir_row frame=0 dur=0.08 slices=\"dp0\"\n"
-          << "clip name=\"Siege_Idle\" dir_mode=Single loop=Loop fps=8 material=\"body\"\n"
-          << "  dir_row frame=0 slices=\"sg0\"\n"
-          << "  socket name=\"turret\" x=0.00 y=0.28 order=6 visible=true\n"
+          << "anim name=\"Tank_Idle\" dir_mode=Way17FlipX loop=Loop fps=10 slot=\"body\"\n"
+          << "  visual name=\"Body\" slot=\"body\" order=0 pattern=\"b{dir}\" frames=\"1\"\n"
+          << "  mount name=\"turret\" kind=AnchorPoint x=0.05 y=0.10 rot=0.0 order=4 visible=true inherit_flipx=true\n"
+          << "anim name=\"Deploy\" dir_mode=Single loop=OneShot fps=10 slot=\"body\"\n"
+          << "  visual name=\"Body\" slot=\"body\" order=0 frames=\"dp0:0.08\"\n"
+          << "  mount name=\"turret\" kind=AnchorPoint x=0.05 y=0.10 rot=0.0 order=4 visible=true\n"
+          << "anim name=\"Siege_Idle\" dir_mode=Single loop=Loop fps=8 slot=\"body\"\n"
+          << "  visual name=\"Body\" slot=\"body\" order=0 frames=\"sg0:0.125\"\n"
+          << "  mount name=\"turret\" kind=AnchorPoint x=0.00 y=0.28 order=6 visible=true\n"
           << "layer name=\"Base\" entry=\"Tank_Idle\"\n"
-          << "  state name=\"Tank_Idle\" kind=Clip clip=\"Tank_Idle\"\n"
-          << "  state name=\"Deploying\" kind=Clip clip=\"Deploy\"\n"
-          << "  state name=\"Siege_Idle\" kind=Clip clip=\"Siege_Idle\"\n"
-          << "  transition from=\"Tank_Idle\" to=\"Deploying\" cond=\"Siege==true\"\n"
+          << "  state name=\"Tank_Idle\" kind=Clip anim=\"Tank_Idle\"\n"
+          << "  state name=\"Deploying\" kind=Clip anim=\"Deploy\"\n"
+          << "  state name=\"Siege_Idle\" kind=Clip anim=\"Siege_Idle\"\n"
+          << "  transition from=\"Tank_Idle\" to=\"Deploying\" when=\"Siege==true\"\n"
           << "  transition from=\"Deploying\" to=\"Siege_Idle\" has_exit=true exit_time=1.0\n";
     }
     {
         std::ofstream f(tmpDir / "anims" / "TankTurret.anim2d", std::ios::binary | std::ios::trunc);
-        f << "@aero-anim2d version=1\n"
-          << "actor name=\"TankTurret\" default_state=\"Idle\" ppu=100 default_fps=10\n"
-          << "material name=\"turret\" base=\"textures/tank_turret.png\" packed_maps=true lit2d=true use_mask_tint=true blend=Alpha\n"
-          << "socket_default name=\"muzzle\" x=0.45 y=0.0 rot=0.0 order=2 visible=true inherit_flipx=false\n"
+        f << "@aero-anim2d version=3\n"
+          << "actor name=\"TankTurret\" default_state=\"Idle\" default_slot=\"turret\" ppu=100 fps=10\n"
+          << "slot name=\"turret\" tex=\"textures/tank_turret.png\" packed_maps=true lit2d=true use_mask_tint=true blend=Alpha\n"
           << "param name=\"Fire\" kind=Trigger default=0\n"
-          << "clip name=\"Idle\" dir_mode=Way17FlipX loop=Loop fps=10 material=\"turret\"\n"
-          << "  dir_row frame=0 slices=\"tr0,tr1,tr2,tr3,tr4,tr5,tr6,tr7,tr8,tr9,tr10,tr11,tr12,tr13,tr14,tr15,tr16\"\n"
-          << "clip name=\"Attack\" dir_mode=Way17FlipX loop=OneShot fps=10 material=\"turret\"\n"
-          << "  dir_row frame=0 dur=0.10 slices=\"atk0,atk1,atk2,atk3,atk4,atk5,atk6,atk7,atk8,atk9,atk10,atk11,atk12,atk13,atk14,atk15,atk16\"\n"
+          << "anim name=\"Idle\" dir_mode=Way17FlipX loop=Loop fps=10 slot=\"turret\"\n"
+          << "  visual name=\"Body\" slot=\"turret\" order=0 pattern=\"tr{dir}\" frames=\"1\"\n"
+          << "  mount name=\"muzzle\" kind=AnchorPoint x=0.45 y=0.0 rot=0.0 order=2 visible=true inherit_flipx=false\n"
+          << "anim name=\"Attack\" dir_mode=Way17FlipX loop=OneShot fps=10 slot=\"turret\"\n"
+          << "  visual name=\"Body\" slot=\"turret\" order=0 pattern=\"atk{dir}\" frames=\"1\"\n"
+          << "  mount name=\"muzzle\" kind=AnchorPoint x=0.45 y=0.0 rot=0.0 order=2 visible=true inherit_flipx=false\n"
           << "  event time=0.02 name=\"MuzzleFlash\" int=1 float=0 str=\"cannon\"\n"
           << "layer name=\"Base\" entry=\"Idle\"\n"
-          << "  state name=\"Idle\" kind=Clip clip=\"Idle\"\n"
-          << "  state name=\"Attack\" kind=Clip clip=\"Attack\"\n"
-          << "  transition from=\"Idle\" to=\"Attack\" cond=\"Fire\"\n"
+          << "  state name=\"Idle\" kind=Clip anim=\"Idle\"\n"
+          << "  state name=\"Attack\" kind=Clip anim=\"Attack\"\n"
+          << "  transition from=\"Idle\" to=\"Attack\" when=\"Fire\"\n"
           << "  transition from=\"Attack\" to=\"Idle\" has_exit=true exit_time=1.0\n";
     }
 

@@ -242,31 +242,6 @@ public:
     static std::int32_t ScriptHookGetChildCount(std::int64_t parentId) noexcept;
     static std::int64_t ScriptHookGetChild(std::int64_t parentId, std::int32_t index) noexcept;
 
-    // --- Godot-style 2D Node Component APIs (AnimatedSprite2D / AnimationPlayer / AnimationTree / Collision2D) ---
-    static bool ScriptHookAnimSpritePlay(std::int64_t id, const std::string& animName);
-    static bool ScriptHookAnimSpriteStop(std::int64_t id);
-    static bool ScriptHookAnimSpriteSetFrame(std::int64_t id, std::int32_t frameIdx);
-    static std::int32_t ScriptHookAnimSpriteGetFrame(std::int64_t id) noexcept;
-    static std::string ScriptHookAnimSpriteGetAnimation(std::int64_t id);
-    static bool ScriptHookAnimSpriteSetSpeed(std::int64_t id, double speedScale);
-    static bool ScriptHookAnimSpriteSetFlip(std::int64_t id, bool flipH, bool flipV);
-    static bool ScriptHookAnimSpriteIsPlaying(std::int64_t id) noexcept;
-
-    static bool ScriptHookAnimPlayerPlay(std::int64_t id, const std::string& animName, double speedScale);
-    static bool ScriptHookAnimPlayerStop(std::int64_t id);
-    static bool ScriptHookAnimPlayerPause(std::int64_t id);
-    static bool ScriptHookAnimPlayerSeek(std::int64_t id, double timeSec);
-    static std::string ScriptHookAnimPlayerGetCurrent(std::int64_t id);
-    static bool ScriptHookAnimPlayerIsPlaying(std::int64_t id) noexcept;
-
-    static bool ScriptHookAnimTreeSetActive(std::int64_t id, bool active);
-    static bool ScriptHookAnimTreeSetFloat(std::int64_t id, const std::string& paramName, double val);
-    static bool ScriptHookAnimTreeSetInt(std::int64_t id, const std::string& paramName, std::int32_t val);
-    static bool ScriptHookAnimTreeSetBool(std::int64_t id, const std::string& paramName, bool val);
-    static bool ScriptHookAnimTreeTrigger(std::int64_t id, const std::string& paramName);
-    static bool ScriptHookAnimTreeTravel(std::int64_t id, const std::string& stateName);
-    static std::string ScriptHookAnimTreeGetCurrentState(std::int64_t id);
-
     static bool ScriptHookSetCollisionDisabled2D(std::int64_t id, bool disabled);
     static bool ScriptHookIsCollisionDisabled2D(std::int64_t id) noexcept;
     static bool ScriptHookSetCollisionSize2D(std::int64_t id, double halfW, double halfH);
@@ -376,6 +351,18 @@ public:
     static bool ScriptHookAnimSetDirectionVector(std::int64_t id, double dx, double dy);
     static bool ScriptHookAnimSetSpeed(std::int64_t id, double speed);
     static bool ScriptHookAnimForceFrame(std::int64_t id, const std::string& clipName, std::int32_t frameIdx);
+    static bool ScriptHookAnimSetSkin(std::int64_t id, const std::string& skinName);
+    static bool ScriptHookAnimSetSlotTexture(std::int64_t id, const std::string& slotName, const std::string& texturePath);
+    static bool ScriptHookAnimSetTrackVisible(std::int64_t id, const std::string& trackName, bool visible);
+    static bool ScriptHookAnimEquip(std::int64_t id, const std::string& mountName, const std::string& assetPath, const std::string& sliceName);
+    static bool ScriptHookAnimClearEquip(std::int64_t id, const std::string& mountName);
+    static bool ScriptHookAnimSetHitstop(std::int64_t id, std::int32_t ticks);
+    static bool ScriptHookAnimIsInWindow(std::int64_t id, const std::string& kindOrName, const std::string& tag);
+    static bool ScriptHookAnimResetTrigger(std::int64_t id, const std::string& name);
+    static bool ScriptHookAnimSetLayerWeight(std::int64_t id, std::int32_t layerIdx, double weight);
+    static double ScriptHookAnimGetRootMotionDeltaX(std::int64_t id);
+    static double ScriptHookAnimGetRootMotionDeltaY(std::int64_t id);
+    static bool ScriptHookAnimClearRootMotion(std::int64_t id);
     static double ScriptHookGetSocketWorldX(std::int64_t id, const std::string& socketName);
     static double ScriptHookGetSocketWorldY(std::int64_t id, const std::string& socketName);
     static double ScriptHookGetSocketWorldRotDeg(std::int64_t id, const std::string& socketName);
@@ -391,6 +378,7 @@ public:
         bool autoPlay,
         double pixelsPerUnit);
     static std::int64_t ScriptHookInstantiateAnim2D(const std::string& controllerPath, double x, double y, double z);
+    static std::int64_t ScriptHookSpawnAtSocket(std::int64_t entityId, const std::string& socketName, const std::string& assetPath);
     static bool ScriptHookAddSpriteRenderer2D(
         std::int64_t id,
         const std::string& texturePath,
@@ -748,7 +736,6 @@ private:
     void AttachEntityAnimator2D(std::uint64_t extId, const Animator2DData& a2d);
     void SyncAnimator2DEntity(std::uint64_t extId);
     void SyncSocketMountedChildren(double deltaTime);
-    void StepGodot2DAnimationNodes(double deltaTime);
     void StepMotionAndDispatchHitboxes(double deltaTime);
     void StepNavAgents3D(double deltaTime);
     void StepAnimators3D(double deltaTime);
@@ -878,29 +865,35 @@ private:
     anim2d::Anim2DRuntime anim2dRuntime_;
     std::unordered_map<std::string, std::shared_ptr<const anim2d::Anim2DControllerAsset>> anim2dAssetCache_;
     std::unordered_map<std::uint64_t, anim2d::Anim2DInstanceHandle> anim2dInstances_;
-    struct AnimSpriteRuntimeState {
-        float frameTimerSec = 0.0f;
-        int pingPongDir = 1;
-        std::string lastAnimation;
-    };
-    struct AnimPlayerRuntimeState {
-        float prevTimeSec = -1.0f;
-        std::string lastClipName;
-        bool initialized = false;
-    };
-    struct AnimTreeRuntimeState {
-        std::string currentState;
-        float stateTimeSec = 0.0f;
-        std::unordered_map<std::string, float> floatParams;
-        std::unordered_map<std::string, bool> boolParams;
-        std::unordered_set<std::string> triggers;
-        bool initialized = false;
-    };
-    std::unordered_map<std::uint64_t, AnimSpriteRuntimeState> animSpriteStates_;
-    std::unordered_map<std::uint64_t, AnimPlayerRuntimeState> animPlayerStates_;
-    std::unordered_map<std::uint64_t, AnimTreeRuntimeState> animTreeStates_;
+    std::unordered_map<std::uint64_t, std::uint64_t> anim2dHandleToExtId_;
     std::unordered_map<std::uint64_t, std::vector<float>> particleBursts2D_;
-    std::set<std::pair<std::uint64_t, std::uint64_t>> prevMotionHitboxOverlaps_;
+    struct HitboxOverlapKey {
+        std::uint64_t attackerExtId = 0u;
+        std::uint64_t targetExtId = 0u;
+        std::string hitboxName;
+
+        [[nodiscard]] bool operator<(const HitboxOverlapKey& o) const noexcept {
+            if (attackerExtId != o.attackerExtId) return attackerExtId < o.attackerExtId;
+            if (targetExtId != o.targetExtId) return targetExtId < o.targetExtId;
+            return hitboxName < o.hitboxName;
+        }
+    };
+    struct HitboxGroupKey {
+        std::uint64_t attackerExtId = 0u;
+        std::uint64_t targetExtId = 0u;
+        std::uint32_t attackEpoch = 0u;
+        std::int32_t hitGroup = 0;
+
+        [[nodiscard]] bool operator<(const HitboxGroupKey& o) const noexcept {
+            if (attackerExtId != o.attackerExtId) return attackerExtId < o.attackerExtId;
+            if (targetExtId != o.targetExtId) return targetExtId < o.targetExtId;
+            if (attackEpoch != o.attackEpoch) return attackEpoch < o.attackEpoch;
+            return hitGroup < o.hitGroup;
+        }
+    };
+    std::set<HitboxOverlapKey> prevMotionHitboxOverlaps_;
+    std::set<HitboxOverlapKey> prevAnimTriggerOverlaps_;
+    std::set<HitboxGroupKey> firedAnimHitGroups_;
 
     struct DynamicSignalConnection {
         std::uint64_t srcEntityId = 0u;
@@ -1015,73 +1008,6 @@ inline void RegisterEngineScriptBindings(realscript::game::GameApi& api) {
     });
     api.function("Aero.Engine", "GetChild", [](std::int64_t parentId, std::int32_t index) -> std::int64_t {
         return EngineWorld::ScriptHookGetChild(parentId, index);
-    });
-
-    // --- Godot-style 2D Node Component Bindings ---
-    api.function("Aero.Engine", "AnimSpritePlay", [](std::int64_t id, std::string animName) -> bool {
-        return EngineWorld::ScriptHookAnimSpritePlay(id, animName);
-    });
-    api.function("Aero.Engine", "AnimSpriteStop", [](std::int64_t id) -> bool {
-        return EngineWorld::ScriptHookAnimSpriteStop(id);
-    });
-    api.function("Aero.Engine", "AnimSpriteSetFrame", [](std::int64_t id, std::int32_t frameIdx) -> bool {
-        return EngineWorld::ScriptHookAnimSpriteSetFrame(id, frameIdx);
-    });
-    api.function("Aero.Engine", "AnimSpriteGetFrame", [](std::int64_t id) -> std::int32_t {
-        return EngineWorld::ScriptHookAnimSpriteGetFrame(id);
-    });
-    api.function("Aero.Engine", "AnimSpriteGetAnimation", [](std::int64_t id) -> std::string {
-        return EngineWorld::ScriptHookAnimSpriteGetAnimation(id);
-    });
-    api.function("Aero.Engine", "AnimSpriteSetSpeed", [](std::int64_t id, double speedScale) -> bool {
-        return EngineWorld::ScriptHookAnimSpriteSetSpeed(id, speedScale);
-    });
-    api.function("Aero.Engine", "AnimSpriteSetFlip", [](std::int64_t id, bool flipH, bool flipV) -> bool {
-        return EngineWorld::ScriptHookAnimSpriteSetFlip(id, flipH, flipV);
-    });
-    api.function("Aero.Engine", "AnimSpriteIsPlaying", [](std::int64_t id) -> bool {
-        return EngineWorld::ScriptHookAnimSpriteIsPlaying(id);
-    });
-
-    api.function("Aero.Engine", "AnimPlayerPlay", [](std::int64_t id, std::string animName, double speedScale) -> bool {
-        return EngineWorld::ScriptHookAnimPlayerPlay(id, animName, speedScale);
-    });
-    api.function("Aero.Engine", "AnimPlayerStop", [](std::int64_t id) -> bool {
-        return EngineWorld::ScriptHookAnimPlayerStop(id);
-    });
-    api.function("Aero.Engine", "AnimPlayerPause", [](std::int64_t id) -> bool {
-        return EngineWorld::ScriptHookAnimPlayerPause(id);
-    });
-    api.function("Aero.Engine", "AnimPlayerSeek", [](std::int64_t id, double timeSec) -> bool {
-        return EngineWorld::ScriptHookAnimPlayerSeek(id, timeSec);
-    });
-    api.function("Aero.Engine", "AnimPlayerGetCurrent", [](std::int64_t id) -> std::string {
-        return EngineWorld::ScriptHookAnimPlayerGetCurrent(id);
-    });
-    api.function("Aero.Engine", "AnimPlayerIsPlaying", [](std::int64_t id) -> bool {
-        return EngineWorld::ScriptHookAnimPlayerIsPlaying(id);
-    });
-
-    api.function("Aero.Engine", "AnimTreeSetActive", [](std::int64_t id, bool active) -> bool {
-        return EngineWorld::ScriptHookAnimTreeSetActive(id, active);
-    });
-    api.function("Aero.Engine", "AnimTreeSetFloat", [](std::int64_t id, std::string paramName, double val) -> bool {
-        return EngineWorld::ScriptHookAnimTreeSetFloat(id, paramName, val);
-    });
-    api.function("Aero.Engine", "AnimTreeSetInt", [](std::int64_t id, std::string paramName, std::int32_t val) -> bool {
-        return EngineWorld::ScriptHookAnimTreeSetInt(id, paramName, val);
-    });
-    api.function("Aero.Engine", "AnimTreeSetBool", [](std::int64_t id, std::string paramName, bool val) -> bool {
-        return EngineWorld::ScriptHookAnimTreeSetBool(id, paramName, val);
-    });
-    api.function("Aero.Engine", "AnimTreeTrigger", [](std::int64_t id, std::string paramName) -> bool {
-        return EngineWorld::ScriptHookAnimTreeTrigger(id, paramName);
-    });
-    api.function("Aero.Engine", "AnimTreeTravel", [](std::int64_t id, std::string stateName) -> bool {
-        return EngineWorld::ScriptHookAnimTreeTravel(id, stateName);
-    });
-    api.function("Aero.Engine", "AnimTreeGetCurrentState", [](std::int64_t id) -> std::string {
-        return EngineWorld::ScriptHookAnimTreeGetCurrentState(id);
     });
 
     api.function("Aero.Engine", "SetCollisionDisabled2D", [](std::int64_t id, bool disabled) -> bool {
@@ -1214,6 +1140,42 @@ inline void RegisterEngineScriptBindings(realscript::game::GameApi& api) {
     api.function("Aero.Engine", "AnimForceFrame", [](std::int64_t id, std::string clipName, std::int32_t frameIdx) -> bool {
         return EngineWorld::ScriptHookAnimForceFrame(id, clipName, frameIdx);
     });
+    api.function("Aero.Engine", "AnimSetSkin", [](std::int64_t id, std::string skinName) -> bool {
+        return EngineWorld::ScriptHookAnimSetSkin(id, skinName);
+    });
+    api.function("Aero.Engine", "AnimSetSlotTexture", [](std::int64_t id, std::string slotName, std::string texturePath) -> bool {
+        return EngineWorld::ScriptHookAnimSetSlotTexture(id, slotName, texturePath);
+    });
+    api.function("Aero.Engine", "AnimSetTrackVisible", [](std::int64_t id, std::string trackName, bool visible) -> bool {
+        return EngineWorld::ScriptHookAnimSetTrackVisible(id, trackName, visible);
+    });
+    api.function("Aero.Engine", "AnimEquip", [](std::int64_t id, std::string mountName, std::string assetPath, std::string sliceName) -> bool {
+        return EngineWorld::ScriptHookAnimEquip(id, mountName, assetPath, sliceName);
+    });
+    api.function("Aero.Engine", "AnimClearEquip", [](std::int64_t id, std::string mountName) -> bool {
+        return EngineWorld::ScriptHookAnimClearEquip(id, mountName);
+    });
+    api.function("Aero.Engine", "AnimSetHitstop", [](std::int64_t id, std::int32_t ticks) -> bool {
+        return EngineWorld::ScriptHookAnimSetHitstop(id, ticks);
+    });
+    api.function("Aero.Engine", "AnimIsInWindow", [](std::int64_t id, std::string kindOrName, std::string tag) -> bool {
+        return EngineWorld::ScriptHookAnimIsInWindow(id, kindOrName, tag);
+    });
+    api.function("Aero.Engine", "AnimResetTrigger", [](std::int64_t id, std::string name) -> bool {
+        return EngineWorld::ScriptHookAnimResetTrigger(id, name);
+    });
+    api.function("Aero.Engine", "AnimSetLayerWeight", [](std::int64_t id, std::int32_t layerIdx, double weight) -> bool {
+        return EngineWorld::ScriptHookAnimSetLayerWeight(id, layerIdx, weight);
+    });
+    api.function("Aero.Engine", "AnimGetRootMotionDeltaX", [](std::int64_t id) -> double {
+        return EngineWorld::ScriptHookAnimGetRootMotionDeltaX(id);
+    });
+    api.function("Aero.Engine", "AnimGetRootMotionDeltaY", [](std::int64_t id) -> double {
+        return EngineWorld::ScriptHookAnimGetRootMotionDeltaY(id);
+    });
+    api.function("Aero.Engine", "AnimClearRootMotion", [](std::int64_t id) -> bool {
+        return EngineWorld::ScriptHookAnimClearRootMotion(id);
+    });
     api.function("Aero.Engine", "GetSocketWorldX", [](std::int64_t id, std::string socketName) -> double {
         return EngineWorld::ScriptHookGetSocketWorldX(id, socketName);
     });
@@ -1243,6 +1205,9 @@ inline void RegisterEngineScriptBindings(realscript::game::GameApi& api) {
     });
     api.function("Aero.Engine", "InstantiateAnim2D", [](std::string controllerPath, double x, double y, double z) -> std::int64_t {
         return EngineWorld::ScriptHookInstantiateAnim2D(controllerPath, x, y, z);
+    });
+    api.function("Aero.Engine", "SpawnAtSocket", [](std::int64_t entityId, std::string socketName, std::string assetPath) -> std::int64_t {
+        return EngineWorld::ScriptHookSpawnAtSocket(entityId, socketName, assetPath);
     });
     api.function("Aero.Engine", "AddSpriteRenderer2D", [](std::int64_t id, std::string texturePath, std::string sliceName, double width, double height, std::int32_t sortingOrder, bool ySort) -> bool {
         return EngineWorld::ScriptHookAddSpriteRenderer2D(id, texturePath, sliceName, width, height, sortingOrder, ySort);
@@ -1644,6 +1609,13 @@ inline void RegisterEngineScriptBindings(realscript::game::GameApi& api) {
         "    public bool AnimSetDirectionVector(double dx, double dy) { return AnimSetDirectionVector(this.GetEntityId(), dx, dy); }\n"
         "    public bool AnimSetSpeed(double speed) { return AnimSetSpeed(this.GetEntityId(), speed); }\n"
         "    public bool AnimForceFrame(string clipName, int frameIdx) { return AnimForceFrame(this.GetEntityId(), clipName, frameIdx); }\n"
+        "    public bool AnimSetSkin(string skinName) { return AnimSetSkin(this.GetEntityId(), skinName); }\n"
+        "    public bool AnimSetSlotTexture(string slotName, string texPath) { return AnimSetSlotTexture(this.GetEntityId(), slotName, texPath); }\n"
+        "    public bool AnimSetTrackVisible(string trackName, bool visible) { return AnimSetTrackVisible(this.GetEntityId(), trackName, visible); }\n"
+        "    public bool AnimEquip(string mountName, string assetPath, string sliceName) { return AnimEquip(this.GetEntityId(), mountName, assetPath, sliceName); }\n"
+        "    public bool AnimClearEquip(string mountName) { return AnimClearEquip(this.GetEntityId(), mountName); }\n"
+        "    public bool AnimSetHitstop(int ticks) { return AnimSetHitstop(this.GetEntityId(), ticks); }\n"
+        "    public bool AnimIsInWindow(string kindOrName, string tag) { return AnimIsInWindow(this.GetEntityId(), kindOrName, tag); }\n"
         "    public double GetSocketX(string socketName) { return GetSocketWorldX(this.GetEntityId(), socketName); }\n"
         "    public double GetSocketY(string socketName) { return GetSocketWorldY(this.GetEntityId(), socketName); }\n"
         "    public double GetSocketRotDeg(string socketName) { return GetSocketWorldRotDeg(this.GetEntityId(), socketName); }\n"
@@ -1672,6 +1644,9 @@ inline void RegisterEngineScriptBindings(realscript::game::GameApi& api) {
         "    public long InstantiateActor2D(string anim2dPath, double x, double y, double z) {\n"
         "        return InstantiateAnim2D(anim2dPath, x, y, z);\n"
         "    }\n\n"
+        "    public long SpawnAtSocket(string socketName, string assetPath) {\n"
+        "        return SpawnAtSocket(this.GetEntityId(), socketName, assetPath);\n"
+        "    }\n\n"
         "    public bool AddSprite2D(string texPath, string sliceName, double w, double h, int sortOrder, bool ySort) {\n"
         "        return AddSpriteRenderer2D(this.GetEntityId(), texPath, sliceName, w, h, sortOrder, ySort);\n"
         "    }\n\n"
@@ -1697,8 +1672,13 @@ inline void RegisterEngineScriptBindings(realscript::game::GameApi& api) {
         "    public long FindChild(string childName) { return FindChild(this.GetEntityId(), childName); }\n"
         "    public int GetChildCount() { return GetChildCount(this.GetEntityId()); }\n"
         "    public long GetChild(int index) { return GetChild(this.GetEntityId(), index); }\n"
-        "    public bool PlaySprite(string animName) { return AnimSpritePlay(this.GetEntityId(), animName); }\n"
-        "    public bool PlayAnim(string animName, double speedScale) { return AnimPlayerPlay(this.GetEntityId(), animName, speedScale); }\n"
+        "    public bool SetSkin(string skinName) { return AnimSetSkin(this.GetEntityId(), skinName); }\n"
+        "    public bool SetSlotTexture(string slotName, string texPath) { return AnimSetSlotTexture(this.GetEntityId(), slotName, texPath); }\n"
+        "    public bool SetTrackVisible(string trackName, bool visible) { return AnimSetTrackVisible(this.GetEntityId(), trackName, visible); }\n"
+        "    public bool Equip(string mountName, string assetPath) { return AnimEquip(this.GetEntityId(), mountName, assetPath, \"\"); }\n"
+        "    public bool ClearEquip(string mountName) { return AnimClearEquip(this.GetEntityId(), mountName); }\n"
+        "    public bool SetHitstop(int ticks) { return AnimSetHitstop(this.GetEntityId(), ticks); }\n"
+        "    public bool IsInWindow(string windowName) { return AnimIsInWindow(this.GetEntityId(), windowName, \"\"); }\n"
         "    public bool SetCollisionDisabled(bool disabled) { return SetCollisionDisabled2D(this.GetEntityId(), disabled); }\n\n"
         "    public bool DestroySelf() {\n"
         "        return DestroyEntity(this.GetEntityId());\n"

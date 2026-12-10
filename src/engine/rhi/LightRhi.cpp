@@ -53,7 +53,7 @@ constexpr std::uint32_t kSwShadowMapRes = 512u;
     return Clamp01((v * (a * v + b)) / (v * (c * v + d) + e));
 }
 
-[[nodiscard]] inline void EntityIdToDebugColor(std::uint64_t entityId, float& r, float& g, float& b) noexcept {
+inline void EntityIdToDebugColor(std::uint64_t entityId, float& r, float& g, float& b) noexcept {
     if (entityId == 0u) {
         r = 0.14f; g = 0.15f; b = 0.18f;
         return;
@@ -2937,7 +2937,26 @@ void LightRhiTarget::DrawIndexedTriangles(
                     }
                 }
 
-                if (material.alphaBlend && baseA < 0.995f) {
+                const RhiBlendMode effBlend = (material.blendMode != RhiBlendMode::Opaque)
+                    ? material.blendMode
+                    : (material.alphaBlend ? RhiBlendMode::Alpha : RhiBlendMode::Opaque);
+                if (effBlend == RhiBlendMode::Additive) {
+                    std::uint8_t* dst = colorRgba_.data() + pixIdx * 4u;
+                    dst[0] = FloatToByte(Clamp01(static_cast<float>(dst[0]) / 255.0f + outR * baseA));
+                    dst[1] = FloatToByte(Clamp01(static_cast<float>(dst[1]) / 255.0f + outG * baseA));
+                    dst[2] = FloatToByte(Clamp01(static_cast<float>(dst[2]) / 255.0f + outB * baseA));
+                    dst[3] = 255u;
+                } else if (effBlend == RhiBlendMode::Multiply) {
+                    std::uint8_t* dst = colorRgba_.data() + pixIdx * 4u;
+                    const float invA = 1.0f - baseA;
+                    const float dr = static_cast<float>(dst[0]) / 255.0f;
+                    const float dg = static_cast<float>(dst[1]) / 255.0f;
+                    const float db = static_cast<float>(dst[2]) / 255.0f;
+                    dst[0] = FloatToByte(Clamp01(dr * (outR * baseA + invA)));
+                    dst[1] = FloatToByte(Clamp01(dg * (outG * baseA + invA)));
+                    dst[2] = FloatToByte(Clamp01(db * (outB * baseA + invA)));
+                    dst[3] = 255u;
+                } else if (effBlend == RhiBlendMode::Alpha && baseA < 0.995f) {
                     std::uint8_t* dst = colorRgba_.data() + pixIdx * 4u;
                     const float invA = 1.0f - baseA;
                     dst[0] = FloatToByte(outR * baseA + (static_cast<float>(dst[0]) / 255.0f) * invA);
@@ -3179,7 +3198,18 @@ void LightRhiTarget::DrawGlIndexedTriangles(
         glCullFace(GL_BACK);
         glFrontFace(GL_CCW);
     }
-    if (material.alphaBlend) {
+    const RhiBlendMode effGlBlend = (material.blendMode != RhiBlendMode::Opaque)
+        ? material.blendMode
+        : (material.alphaBlend ? RhiBlendMode::Alpha : RhiBlendMode::Opaque);
+    if (effGlBlend == RhiBlendMode::Additive) {
+        glEnable(GL_BLEND);
+        p.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE);
+        glDepthMask(GL_FALSE);
+    } else if (effGlBlend == RhiBlendMode::Multiply) {
+        glEnable(GL_BLEND);
+        p.blendFuncSeparate(GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+    } else if (effGlBlend == RhiBlendMode::Alpha) {
         glEnable(GL_BLEND);
         p.blendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);

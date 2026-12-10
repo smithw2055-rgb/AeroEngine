@@ -24,6 +24,7 @@ struct SpriteQuad2DDesc {
     FloatVec4 nineSliceBorders{0.0f, 0.0f, 0.0f, 0.0f}; // left, top, right, bottom (world units)
     FloatColor color{1.0f, 1.0f, 1.0f, 1.0f};
     FloatColor maskTint{0.0f, 0.0f, 0.0f, 0.0f};
+    float emissiveIntensity = 1.0f;
     RhiTextureHandle texture = kInvalidRhiTexture;
     RhiTextureHandle normalTexture = kInvalidRhiTexture;
     RhiTextureHandle emissiveTexture = kInvalidRhiTexture;
@@ -33,7 +34,9 @@ struct SpriteQuad2DDesc {
     bool flipX = false;
     bool flipY = false;
     bool pixelSnap = false;
+    float pixelSnapPpu = 32.0f;
     bool lit2D = true;
+    RhiBlendMode blendMode = RhiBlendMode::Alpha;
     std::uint64_t pickId = 0u;
 };
 
@@ -79,10 +82,12 @@ private:
         RhiTextureHandle normalTexture = kInvalidRhiTexture;
         RhiTextureHandle emissiveTexture = kInvalidRhiTexture;
         FloatColor maskTint{0.0f, 0.0f, 0.0f, 0.0f};
+        float emissiveIntensity = 1.0f;
         bool packedSpriteMaps = false;
         std::uint64_t pickId = 0u;
         FloatColor modulatedColor{1.0f, 1.0f, 1.0f, 1.0f};
         bool alphaBlend = true;
+        RhiBlendMode blendMode = RhiBlendMode::Alpha;
         bool isSingleTri = false;
         RhiVertex verts[4]{};
     };
@@ -101,7 +106,9 @@ private:
         float sortRefY,
         bool ySort,
         bool lit2D,
-        std::uint64_t pickId);
+        RhiBlendMode blendMode,
+        std::uint64_t pickId,
+        float emissiveIntensity = 1.0f);
 
     std::vector<PointLight2DInstance> activeLights_;
     std::vector<QueuedQuad> items_;

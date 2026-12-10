@@ -170,9 +170,6 @@ public:
     SparseSetPool<FloatTransform3D> transforms;
     SparseSetPool<CameraComponent> cameras;
     SparseSetPool<Sprite2DData> sprites2D;
-    SparseSetPool<AnimatedSprite2DData> animatedSprites2D;
-    SparseSetPool<AnimationPlayerData> animationPlayers;
-    SparseSetPool<AnimationTreeData> animationTrees;
     SparseSetPool<Tilemap2D> tilemaps2D;
     SparseSetPool<TilemapGrid> tilemapGrids;
     SparseSetPool<TilemapLayerComponent> tilemapLayers;

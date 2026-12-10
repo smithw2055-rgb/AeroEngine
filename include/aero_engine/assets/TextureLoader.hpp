@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace aero_engine {
@@ -22,6 +23,7 @@ struct TextureImageData {
 
 struct TextureAtlasSlice {
     std::string name;
+    std::uint64_t nameHash64 = 0u;
     int pxX = 0;
     int pxY = 0;
     int pxW = 0;
@@ -30,8 +32,11 @@ struct TextureAtlasSlice {
     float v0 = 0.0f;
     float u1 = 1.0f;
     float v1 = 1.0f;
+    float pivotX = 0.5f;
+    float pivotY = 0.5f;
     bool hasPixelRect = false;
     bool hasExplicitUv = false;
+    bool hasPivot = false;
     bool hasNineSlice = false;
     float nineSliceBordersPx[4]{0.0f, 0.0f, 0.0f, 0.0f}; // L, T, R, B in pixels
 };
@@ -79,9 +84,12 @@ struct TextureImportMetadata {
     bool hasNineSlice = false;
     float nineSliceBordersPx[4]{0.0f, 0.0f, 0.0f, 0.0f}; // L, T, R, B in pixels
     std::vector<TextureAtlasSlice> slices;
+    std::unordered_map<std::uint64_t, std::size_t> sliceIndexByHash;
     std::vector<TileImportMetadata> tiles;
 
+    void RebuildSliceIndex();
     [[nodiscard]] const TextureAtlasSlice* FindSlice(std::string_view sliceName) const noexcept;
+    [[nodiscard]] const TextureAtlasSlice* FindSliceByHash(std::uint64_t hash64, std::string_view sliceName = {}) const noexcept;
     [[nodiscard]] const TileImportMetadata* FindTile(int tileId) const noexcept;
 };
 

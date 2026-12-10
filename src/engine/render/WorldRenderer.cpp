@@ -778,8 +778,10 @@ void WorldRenderer::InvalidateMaterialCache(const std::string& assetPath) {
         previewAnim2DInstances_.clear();
         textureMetaCache_.clear();
         textureHandleCache_.clear();
+        fastAnim2dTexCache_.clear();
         return;
     }
+    fastAnim2dTexCache_.clear();
     std::string targetAsset = assetPath;
     if (targetAsset.size() > 7u && targetAsset.substr(targetAsset.size() - 7u) == ".import") {
         targetAsset.resize(targetAsset.size() - 7u);
@@ -1685,15 +1687,17 @@ void WorldRenderer::RenderFlattenedScene(
     const bool use2DLighting = !lights2D.empty();
     spriteBatch2D_.Begin(use2DLighting ? &lights2D : nullptr);
 
-    // Edit-mode Animator2D preview evaluation cache (so Animator2D + SocketMount children preview live before Play)
-    std::unordered_map<std::uint64_t, anim2d::Anim2DEvaluatedPose> editAnim2DPoses;
+    // Edit-mode Animator2D preview evaluation cache (zero-copy pointer map + stale eviction)
+    std::unordered_map<std::uint64_t, const anim2d::Anim2DEvaluatedPose*> editAnim2DPoses;
     if (!options.liveAnim2DRuntime) {
         bool anyAnim2D = false;
+        std::unordered_set<std::uint64_t> activePreviewIds;
         for (std::size_t i = 0u; i < entities.size(); ++i) {
             if (!isActiveHierarchy(i)) continue;
             const EntityRecord& e = entities[i].resolved;
             if (!e.animator2D.has_value() || e.animator2D->controllerPath.empty()) continue;
             const std::uint64_t pickId = entities[i].documentEntityId != 0 ? entities[i].documentEntityId : e.id;
+            activePreviewIds.insert(pickId);
             const auto asset = GetOrLoadAnim2DAsset(ResolveAssetPath(options.assetRootDir, e.animator2D->controllerPath));
             if (!asset) continue;
             auto& pe = previewAnim2DInstances_[pickId];
@@ -1723,6 +1727,15 @@ void WorldRenderer::RenderFlattenedScene(
                 anyAnim2D = true;
             }
         }
+        for (auto it = previewAnim2DInstances_.begin(); it != previewAnim2DInstances_.end(); ) {
+            if (activePreviewIds.find(it->first) == activePreviewIds.end()) {
+                if (it->second.handle.IsValid()) previewAnim2DRuntime_.DestroyInstanceDeferred(it->second.handle);
+                it = previewAnim2DInstances_.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        previewAnim2DRuntime_.FlushDeferredDestroys();
         if (anyAnim2D) {
             float stepDt = 0.0f;
             for (auto& [pid, pe] : previewAnim2DInstances_) {
@@ -1743,8 +1756,8 @@ void WorldRenderer::RenderFlattenedScene(
                 const auto pIt = previewAnim2DInstances_.find(pickId);
                 if (pIt != previewAnim2DInstances_.end() && previewAnim2DRuntime_.IsAlive(pIt->second.handle)) {
                     if (const auto* pose = previewAnim2DRuntime_.GetEvaluatedPose(pIt->second.handle)) {
-                        editAnim2DPoses[e.id] = *pose;
-                        if (pickId != e.id) editAnim2DPoses[pickId] = *pose;
+                        editAnim2DPoses[e.id] = pose;
+                        if (pickId != e.id) editAnim2DPoses[pickId] = pose;
                     }
                 }
             }
@@ -1781,8 +1794,8 @@ void WorldRenderer::RenderFlattenedScene(
         bool hasInheritedMaskTint = false;
         if (!options.liveAnim2DRuntime && e.socket2D.has_value() && e.parentId != 0u) {
             auto pIt = editAnim2DPoses.find(e.parentId);
-            if (pIt != editAnim2DPoses.end()) {
-                for (const auto& sk : pIt->second.sockets) {
+            if (pIt != editAnim2DPoses.end() && pIt->second != nullptr) {
+                for (const auto& sk : pIt->second->sockets) {
                     if (sk.name == e.socket2D->socketName) {
                         if (e.socket2D->inheritVisibility && !sk.visible) {
                             socketHidden = true;
@@ -2280,40 +2293,8 @@ void WorldRenderer::RenderFlattenedScene(
             }
         }
 
-        // Resolve effective Sprite2D (merging AnimatedSprite2D or Animator2D pose)
+        // Resolve effective Sprite2D / Animator2D v3 multi-visual pose
         std::optional<Sprite2DData> effectiveSprite = e.sprite2D;
-        if (!effectiveSprite.has_value() && e.animatedSprite2D.has_value()) {
-            const auto& as = *e.animatedSprite2D;
-            Sprite2DData sp{};
-            sp.texturePath = as.atlasPath;
-            sp.color = as.color;
-            sp.size = as.size;
-            sp.pivot = as.pivot;
-            sp.flipX = as.flipH;
-            sp.flipY = as.flipV;
-            sp.ySortEnabled = as.ySortEnabled;
-            sp.pixelSnap = as.pixelSnap;
-            sp.sortingOrder = as.sortingOrder;
-            const auto seqs = as.ParseSequences();
-            const AnimatedSprite2DSequence* matchedSeq = nullptr;
-            for (const auto& sq : seqs) {
-                if (sq.name == as.animation) { matchedSeq = &sq; break; }
-            }
-            if (!matchedSeq && !seqs.empty()) matchedSeq = &seqs[0];
-            if (matchedSeq && !matchedSeq->frames.empty()) {
-                const int fi = std::clamp(as.frame, 0, static_cast<int>(matchedSeq->frames.size()) - 1);
-                const auto& fr = matchedSeq->frames[static_cast<std::size_t>(fi)];
-                sp.sliceName = fr.sliceName;
-                if (!fr.atlasPathOverride.empty()) sp.texturePath = fr.atlasPathOverride;
-                if (fr.flipX) sp.flipX = !sp.flipX;
-                if (fr.flipY) sp.flipY = !sp.flipY;
-            }
-            if (std::fabs(as.offset.x) > 1e-6f || std::fabs(as.offset.y) > 1e-6f) {
-                entityWorld = entityWorld.Multiply(FloatMat4::Trs(
-                    as.offset.x, as.offset.y, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
-            }
-            effectiveSprite = std::move(sp);
-        }
         const anim2d::Anim2DEvaluatedPose* activeAnim2dPose = nullptr;
         if (e.animator2D.has_value() && e.animator2D->syncSpriteRenderer) {
             const anim2d::Anim2DEvaluatedPose* activePose = nullptr;
@@ -2324,22 +2305,9 @@ void WorldRenderer::RenderFlattenedScene(
                 }
             } else {
                 const auto pIt = editAnim2DPoses.find(e.id);
-                if (pIt != editAnim2DPoses.end()) activePose = &pIt->second;
+                if (pIt != editAnim2DPoses.end()) activePose = pIt->second;
             }
             activeAnim2dPose = activePose;
-            if (activePose && (!activePose->baseColorPath.empty() || !effectiveSprite.has_value())) {
-                if (!effectiveSprite.has_value()) effectiveSprite.emplace();
-                if (!activePose->baseColorPath.empty()) effectiveSprite->texturePath = activePose->baseColorPath;
-                if (!activePose->normalMapPath.empty()) effectiveSprite->normalMapPath = activePose->normalMapPath;
-                if (!activePose->emissiveMapPath.empty()) effectiveSprite->emissiveMapPath = activePose->emissiveMapPath;
-                if (!activePose->sliceName.empty()) effectiveSprite->sliceName = activePose->sliceName;
-                effectiveSprite->flipX = activePose->flipX;
-                effectiveSprite->flipY = activePose->flipY;
-                effectiveSprite->pivot = {activePose->pivotX, activePose->pivotY};
-                if (activePose->worldWidth > 1e-4f && activePose->worldHeight > 1e-4f) {
-                    effectiveSprite->size = {activePose->worldWidth, activePose->worldHeight};
-                }
-            }
         }
         if (effectiveSprite.has_value()) {
             if (socketHasOrder) effectiveSprite->sortingOrder = socketSortingOrder;
@@ -2347,135 +2315,270 @@ void WorldRenderer::RenderFlattenedScene(
             if (hasInheritedMaskTint) effectiveSprite->maskTint = inheritedMaskTint;
         }
 
-        FloatMat4 spriteWorld;
-        if (effectiveSprite) {
-            spriteWorld = ApplyBillboardModeToWorldMatrix(entityWorld, camera, effectiveSprite->billboardMode);
+        const auto mapAnimBlend = [](anim2d::Anim2DBlendMode m) noexcept -> RhiBlendMode {
+            switch (m) {
+            case anim2d::Anim2DBlendMode::Additive: return RhiBlendMode::Additive;
+            case anim2d::Anim2DBlendMode::Multiply: return RhiBlendMode::Multiply;
+            case anim2d::Anim2DBlendMode::Alpha:
+            default:                                return RhiBlendMode::Alpha;
+            }
+        };
+
+        const std::uint64_t effPickId = options.enablePicking ? pickId : 0u;
+        if (activeAnim2dPose != nullptr && !activeAnim2dPose->visuals.empty()) {
+            const Sprite2DData baseSp = effectiveSprite.value_or(Sprite2DData{});
+            FloatMat4 baseWorld = ApplyBillboardModeToWorldMatrix(entityWorld, camera, baseSp.billboardMode);
+            auto resolveCachedAnimTex = [&](std::uint64_t texHash, std::string_view relPath, const CachedTextureMeta** outMeta) -> RhiTextureHandle {
+                if (relPath.empty()) return kInvalidRhiTexture;
+                const std::uint64_t h = (texHash != 0u) ? texHash : anim2d::HashName64(relPath);
+                if (const auto fIt = fastAnim2dTexCache_.find(h);
+                    fIt != fastAnim2dTexCache_.end() && fIt->second.tex != kInvalidRhiTexture) {
+                    fIt->second.frameSeen = textureFrame_;
+                    if (outMeta) *outMeta = fIt->second.meta;
+                    return fIt->second.tex;
+                }
+                const std::filesystem::path fullPath = ResolveAssetPath(options.assetRootDir, std::string(relPath));
+                const RhiTextureHandle t = GetOrUploadTextureFromFile(target, fullPath);
+                if (t == kInvalidRhiTexture) return kInvalidRhiTexture;
+                const CachedTextureMeta* mp = &GetOrLoadTextureMeta(fullPath);
+                fastAnim2dTexCache_[h] = FastAnim2DTexEntry{t, mp, textureFrame_};
+                if (outMeta) *outMeta = mp;
+                return t;
+            };
+
+            auto isAnimQuadVisible = [&](float quadW, float quadH, float pivX, float pivY, const FloatMat4& worldMat) -> bool {
+                if (!options.cullOffscreenSprites || camera.projection != CameraProjectionKind::Orthographic2D) return true;
+                const float w = std::max(0.001f, quadW);
+                const float h = std::max(0.001f, quadH);
+                const FloatMat4 clipTransform = viewProj.Multiply(worldMat);
+                const Float4 center = clipTransform.TransformVec4(
+                    (0.5f - pivX) * w, (0.5f - pivY) * h, 0.0f, 1.0f);
+                const float halfX = 0.5f * (std::abs(clipTransform.m[0]) * w + std::abs(clipTransform.m[1]) * h);
+                const float halfY = 0.5f * (std::abs(clipTransform.m[4]) * w + std::abs(clipTransform.m[5]) * h);
+                return std::abs(center.x) <= center.w + halfX + 2.0f / target.Width() &&
+                       std::abs(center.y) <= center.w + halfY + 2.0f / target.Height();
+            };
+
+            auto submitAnimLeafVisual = [&](const anim2d::Anim2DEvaluatedVisual& vis, const FloatMat4& parentMat, int baseOrder, bool parentFlipX, bool parentFlipY) {
+                if (vis.baseColorPath.empty()) return;
+                const std::string_view drawTexPath = vis.baseColorPath;
+                const std::string_view drawNormPath = vis.normalMapPath;
+                const std::string_view drawEmisPath = vis.emissiveMapPath;
+                const std::string_view drawSlice = vis.sliceName;
+                float drawW = vis.worldWidth;
+                float drawH = vis.worldHeight;
+                bool drawFlipX = (vis.flipX != parentFlipX);
+                bool drawFlipY = (vis.flipY != parentFlipY);
+                float drawPivotX = parentFlipX ? (1.0f - vis.pivotX) : vis.pivotX;
+                float drawPivotY = vis.pivotY;
+                RhiBlendMode drawBlend = mapAnimBlend(vis.blendMode);
+                bool drawLit2D = vis.lit2D && use2DLighting;
+
+                const CachedTextureMeta* metaPtr = nullptr;
+                const RhiTextureHandle tex = resolveCachedAnimTex(vis.texturePathHash64, drawTexPath, &metaPtr);
+                if (tex == kInvalidRhiTexture || metaPtr == nullptr) return;
+                const CachedTextureMeta& meta = *metaPtr;
+                const RhiTextureHandle normTex = resolveCachedAnimTex(vis.normalPathHash64, drawNormPath, nullptr);
+                const RhiTextureHandle emisTex = resolveCachedAnimTex(vis.emissivePathHash64, drawEmisPath, nullptr);
+
+                float snapPpu = 32.0f;
+                FloatVec4 uvRect{0.0f, 0.0f, 1.0f, 1.0f};
+                if (meta.importMeta.valid) {
+                    const std::uint32_t tw = meta.width > 0u ? meta.width : static_cast<std::uint32_t>(std::max(0, meta.importMeta.texW));
+                    const std::uint32_t th = meta.height > 0u ? meta.height : static_cast<std::uint32_t>(std::max(0, meta.importMeta.texH));
+                    snapPpu = std::max(1.0f, meta.importMeta.pixelsPerUnit);
+                    const float invPpu = 1.0f / snapPpu;
+                    if (!drawSlice.empty()) {
+                        if (const auto* sl = meta.importMeta.FindSliceByHash(vis.sliceNameHash64, drawSlice)) {
+                            if (sl->hasPixelRect && tw > 0u && th > 0u) {
+                                uvRect = {
+                                    static_cast<float>(sl->pxX) / static_cast<float>(tw),
+                                    static_cast<float>(sl->pxY) / static_cast<float>(th),
+                                    static_cast<float>(sl->pxX + sl->pxW) / static_cast<float>(tw),
+                                    static_cast<float>(sl->pxY + sl->pxH) / static_cast<float>(th)};
+                                if (drawW <= 1e-4f) drawW = static_cast<float>(sl->pxW) * invPpu;
+                                if (drawH <= 1e-4f) drawH = static_cast<float>(sl->pxH) * invPpu;
+                            } else if (sl->hasExplicitUv) {
+                                uvRect = {sl->u0, sl->v0, sl->u1, sl->v1};
+                            }
+                            if (sl->hasPivot && std::fabs(drawPivotX - 0.5f) < 1e-4f && std::fabs(drawPivotY - 0.5f) < 1e-4f) {
+                                drawPivotX = drawFlipX ? (1.0f - sl->pivotX) : sl->pivotX;
+                                drawPivotY = sl->pivotY;
+                            }
+                        }
+                    } else if (tw > 0u && th > 0u) {
+                        if (drawW <= 1e-4f) drawW = static_cast<float>(tw) * invPpu;
+                        if (drawH <= 1e-4f) drawH = static_cast<float>(th) * invPpu;
+                    }
+                }
+                if (drawW <= 1e-4f) drawW = baseSp.size.x > 1e-4f ? baseSp.size.x : 1.0f;
+                if (drawH <= 1e-4f) drawH = baseSp.size.y > 1e-4f ? baseSp.size.y : 1.0f;
+
+                const float effLx = parentFlipX ? -vis.localX : vis.localX;
+                const float effLy = parentFlipY ? -vis.localY : vis.localY;
+                const float effRotDeg = parentFlipX ? -vis.rotationDeg : vis.rotationDeg;
+                const float halfRad = 0.5f * effRotDeg * kDegToRad;
+                const FloatMat4 localMat = FloatMat4::Trs(
+                    effLx, effLy, 0.0f,
+                    0.0f, 0.0f, std::sin(halfRad), std::cos(halfRad),
+                    vis.scaleX, vis.scaleY, 1.0f);
+                const FloatMat4 quadWorld = parentMat.Multiply(localMat);
+                if (!isAnimQuadVisible(drawW, drawH, drawPivotX, drawPivotY, quadWorld)) {
+                    return;
+                }
+                SpriteQuad2DDesc q{};
+                q.worldTransform = quadWorld;
+                q.size = {drawW, drawH};
+                q.pivot = {drawPivotX, drawPivotY};
+                q.uvRect = uvRect;
+                q.color = FloatColor{
+                    baseSp.color.r * vis.tintR,
+                    baseSp.color.g * vis.tintG,
+                    baseSp.color.b * vis.tintB,
+                    baseSp.color.a * vis.opacity};
+                q.emissiveIntensity = vis.emissiveIntensity;
+                q.maskTint = vis.useMaskTint ? baseSp.maskTint : FloatColor{0.0f, 0.0f, 0.0f, 0.0f};
+                q.texture = tex;
+                q.normalTexture = normTex;
+                q.emissiveTexture = emisTex;
+                q.packedSpriteMaps = vis.packedSpriteMaps || (normTex != kInvalidRhiTexture) || (emisTex != kInvalidRhiTexture);
+                q.sortingOrder = baseOrder + vis.sortingOrderOffset;
+                q.ySort = baseSp.ySortEnabled;
+                q.flipX = drawFlipX;
+                q.flipY = drawFlipY;
+                q.pixelSnap = baseSp.pixelSnap;
+                q.pixelSnapPpu = snapPpu;
+                q.lit2D = drawLit2D;
+                q.blendMode = drawBlend;
+                q.pickId = effPickId;
+                spriteBatch2D_.SubmitQuad(q);
+            };
+
+            auto submitAnimVisual = [&](const anim2d::Anim2DEvaluatedVisual& vis, const FloatMat4& parentMat, int baseOrder) {
+                if (vis.baseColorPath.empty()) return;
+                const bool isSubAnim = (vis.baseColorPath.size() >= 7u &&
+                    (vis.baseColorPath.compare(vis.baseColorPath.size() - 7u, 7u, ".anim2d") == 0 ||
+                     vis.baseColorPath.compare(vis.baseColorPath.size() - 7u, 7u, ".ANIM2D") == 0));
+                if (isSubAnim) {
+                    const auto subAsset = GetOrLoadAnim2DAsset(ResolveAssetPath(options.assetRootDir, std::string(vis.baseColorPath)));
+                    if (!subAsset || subAsset->clips.empty()) return;
+                    std::uint32_t scIdx = 0u;
+                    if (!vis.sliceName.empty()) {
+                        const std::uint32_t found = subAsset->FindClipIndex(vis.sliceName);
+                        if (found < subAsset->clips.size()) scIdx = found;
+                    }
+                    if (!anim2d::Anim2DRuntime::EvaluateClipPose(
+                            *subAsset, scIdx, vis.localTimeSec, activeAnim2dPose->dir32, subAsset->clips[scIdx].name, scratchSubAnimPose_) ||
+                        scratchSubAnimPose_.visuals.empty()) {
+                        return;
+                    }
+                    const float halfRad = 0.5f * vis.rotationDeg * kDegToRad;
+                    const FloatMat4 equipMat = parentMat.Multiply(FloatMat4::Trs(
+                        vis.localX, vis.localY, 0.0f,
+                        0.0f, 0.0f, std::sin(halfRad), std::cos(halfRad),
+                        vis.scaleX, vis.scaleY, 1.0f));
+                    for (const auto& sv : scratchSubAnimPose_.visuals) {
+                        submitAnimLeafVisual(sv, equipMat, baseOrder + vis.sortingOrderOffset, vis.flipX, vis.flipY);
+                    }
+                    return;
+                }
+                submitAnimLeafVisual(vis, parentMat, baseOrder, false, false);
+            };
+
+            for (const auto& vis : activeAnim2dPose->visuals) {
+                submitAnimVisual(vis, baseWorld, baseSp.sortingOrder);
+            }
+        } else if (effectiveSprite) {
+            FloatMat4 spriteWorld = ApplyBillboardModeToWorldMatrix(entityWorld, camera, effectiveSprite->billboardMode);
             if (effectiveSprite->pixelSnap) {
                 spriteWorld.m[3] = std::round(spriteWorld.m[3] * 32.0f) / 32.0f;
                 spriteWorld.m[7] = std::round(spriteWorld.m[7] * 32.0f) / 32.0f;
             }
-        }
-        if (effectiveSprite && isSpriteVisible(*effectiveSprite, spriteWorld)) {
-            const auto& sp = *effectiveSprite;
-            RhiTextureHandle spTex = kInvalidRhiTexture;
-            RhiTextureHandle spNormalTex = kInvalidRhiTexture;
-            RhiTextureHandle spEmissiveTex = kInvalidRhiTexture;
-            const CachedTextureMeta* spMeta = nullptr;
-            if (!sp.texturePath.empty()) {
-                const std::filesystem::path fullSp = ResolveAssetPath(options.assetRootDir, sp.texturePath);
-                spTex = GetOrUploadTextureFromFile(target, fullSp);
-                spMeta = &GetOrLoadTextureMeta(fullSp);
-            }
-            if (!sp.normalMapPath.empty()) {
-                spNormalTex = GetOrUploadTextureFromFile(target, ResolveAssetPath(options.assetRootDir, sp.normalMapPath));
-            }
-            if (!sp.emissiveMapPath.empty()) {
-                spEmissiveTex = GetOrUploadTextureFromFile(target, ResolveAssetPath(options.assetRootDir, sp.emissiveMapPath));
-            }
-            SpriteQuad2DDesc q{};
-            q.worldTransform = spriteWorld;
-            q.size = sp.size;
-            q.pivot = sp.pivot;
-            q.uvRect = sp.uvRect;
-            q.nineSliceBorders = sp.nineSliceBorders;
-            q.color = sp.color;
-            q.maskTint = sp.maskTint;
-            q.texture = spTex;
-            q.normalTexture = spNormalTex;
-            q.emissiveTexture = spEmissiveTex;
-            q.packedSpriteMaps = (spNormalTex != kInvalidRhiTexture) ||
-                                 (spEmissiveTex != kInvalidRhiTexture) ||
-                                 (sp.maskTint.a > 0.001f);
-            q.sortingOrder = sp.sortingOrder;
-            q.ySort = sp.ySortEnabled;
-            q.flipX = sp.flipX;
-            q.flipY = sp.flipY;
-            q.pixelSnap = sp.pixelSnap;
-            q.lit2D = use2DLighting;
-            q.pickId = pickId;
-
-            if (spMeta && spMeta->importMeta.valid) {
-                const std::uint32_t tw = spMeta->width > 0u
-                    ? spMeta->width
-                    : static_cast<std::uint32_t>(std::max(0, spMeta->importMeta.texW));
-                const std::uint32_t th = spMeta->height > 0u
-                    ? spMeta->height
-                    : static_cast<std::uint32_t>(std::max(0, spMeta->importMeta.texH));
-                const float invPpu = 1.0f / std::max(1.0f, spMeta->importMeta.pixelsPerUnit);
-                bool nineSliceApplied =
-                    (q.nineSliceBorders.x > 1e-6f || q.nineSliceBorders.y > 1e-6f ||
-                     q.nineSliceBorders.z > 1e-6f || q.nineSliceBorders.w > 1e-6f);
-
-                if (!sp.sliceName.empty()) {
-                    if (const auto* sl = spMeta->importMeta.FindSlice(sp.sliceName)) {
-                        if (sl->hasPixelRect && tw > 0u && th > 0u) {
-                            q.uvRect = {
-                                static_cast<float>(sl->pxX) / static_cast<float>(tw),
-                                static_cast<float>(sl->pxY) / static_cast<float>(th),
-                                static_cast<float>(sl->pxX + sl->pxW) / static_cast<float>(tw),
-                                static_cast<float>(sl->pxY + sl->pxH) / static_cast<float>(th)};
-                        } else if (sl->hasExplicitUv) {
-                            q.uvRect = {sl->u0, sl->v0, sl->u1, sl->v1};
-                        }
-                        if (!nineSliceApplied && sl->hasNineSlice) {
-                            q.nineSliceBorders = {
-                                std::max(0.0f, sl->nineSliceBordersPx[0] * invPpu),
-                                std::max(0.0f, sl->nineSliceBordersPx[1] * invPpu),
-                                std::max(0.0f, sl->nineSliceBordersPx[2] * invPpu),
-                                std::max(0.0f, sl->nineSliceBordersPx[3] * invPpu)};
-                            nineSliceApplied = true;
-                        }
-                    }
+            if (isSpriteVisible(*effectiveSprite, spriteWorld)) {
+                const auto& sp = *effectiveSprite;
+                RhiTextureHandle spTex = kInvalidRhiTexture;
+                RhiTextureHandle spNormalTex = kInvalidRhiTexture;
+                RhiTextureHandle spEmissiveTex = kInvalidRhiTexture;
+                const CachedTextureMeta* spMeta = nullptr;
+                if (!sp.texturePath.empty()) {
+                    const std::filesystem::path fullSp = ResolveAssetPath(options.assetRootDir, sp.texturePath);
+                    spTex = GetOrUploadTextureFromFile(target, fullSp);
+                    spMeta = &GetOrLoadTextureMeta(fullSp);
                 }
-                if (!nineSliceApplied && spMeta->importMeta.hasNineSlice) {
-                    q.nineSliceBorders = {
-                        std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[0] * invPpu),
-                        std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[1] * invPpu),
-                        std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[2] * invPpu),
-                        std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[3] * invPpu)};
+                if (!sp.normalMapPath.empty()) {
+                    spNormalTex = GetOrUploadTextureFromFile(target, ResolveAssetPath(options.assetRootDir, sp.normalMapPath));
                 }
-            }
-            spriteBatch2D_.SubmitQuad(q);
+                if (!sp.emissiveMapPath.empty()) {
+                    spEmissiveTex = GetOrUploadTextureFromFile(target, ResolveAssetPath(options.assetRootDir, sp.emissiveMapPath));
+                }
+                SpriteQuad2DDesc q{};
+                q.worldTransform = spriteWorld;
+                q.size = sp.size;
+                q.pivot = sp.pivot;
+                q.uvRect = sp.uvRect;
+                q.nineSliceBorders = sp.nineSliceBorders;
+                q.color = sp.color;
+                q.maskTint = sp.maskTint;
+                q.texture = spTex;
+                q.normalTexture = spNormalTex;
+                q.emissiveTexture = spEmissiveTex;
+                q.packedSpriteMaps = (spNormalTex != kInvalidRhiTexture) ||
+                                     (spEmissiveTex != kInvalidRhiTexture) ||
+                                     (sp.maskTint.a > 0.001f);
+                q.sortingOrder = sp.sortingOrder;
+                q.ySort = sp.ySortEnabled;
+                q.flipX = sp.flipX;
+                q.flipY = sp.flipY;
+                q.pixelSnap = sp.pixelSnap;
+                q.lit2D = use2DLighting;
+                q.blendMode = RhiBlendMode::Alpha;
+                q.pickId = effPickId;
 
-            if (activeAnim2dPose && !activeAnim2dPose->activeOverlays.empty()) {
-                for (const auto& ov : activeAnim2dPose->activeOverlays) {
-                    if (ov.texturePath.empty()) continue;
-                    const std::filesystem::path fullOv = ResolveAssetPath(options.assetRootDir, ov.texturePath);
-                    const RhiTextureHandle ovTex = GetOrUploadTextureFromFile(target, fullOv);
-                    if (ovTex == kInvalidRhiTexture) continue;
-                    const CachedTextureMeta& ovMeta = GetOrLoadTextureMeta(fullOv);
-                    SpriteQuad2DDesc oq{};
-                    FloatMat4 ovWorld = spriteWorld;
-                    ovWorld.m[3] += ov.localX;
-                    ovWorld.m[7] += ov.localY;
-                    oq.worldTransform = ovWorld;
-                    oq.size = {ov.width, ov.height};
-                    oq.pivot = {0.5f, 0.5f};
-                    oq.uvRect = {0.0f, 0.0f, 1.0f, 1.0f};
-                    if (!ov.sliceName.empty() && ovMeta.importMeta.valid) {
-                        const std::uint32_t otw = ovMeta.width > 0u ? ovMeta.width : static_cast<std::uint32_t>(std::max(0, ovMeta.importMeta.texW));
-                        const std::uint32_t oth = ovMeta.height > 0u ? ovMeta.height : static_cast<std::uint32_t>(std::max(0, ovMeta.importMeta.texH));
-                        if (const auto* osl = ovMeta.importMeta.FindSlice(ov.sliceName)) {
-                            if (osl->hasPixelRect && otw > 0u && oth > 0u) {
-                                oq.uvRect = {
-                                    static_cast<float>(osl->pxX) / static_cast<float>(otw),
-                                    static_cast<float>(osl->pxY) / static_cast<float>(oth),
-                                    static_cast<float>(osl->pxX + osl->pxW) / static_cast<float>(otw),
-                                    static_cast<float>(osl->pxY + osl->pxH) / static_cast<float>(oth)};
-                            } else if (osl->hasExplicitUv) {
-                                oq.uvRect = {osl->u0, osl->v0, osl->u1, osl->v1};
+                if (spMeta && spMeta->importMeta.valid) {
+                    const std::uint32_t tw = spMeta->width > 0u
+                        ? spMeta->width
+                        : static_cast<std::uint32_t>(std::max(0, spMeta->importMeta.texW));
+                    const std::uint32_t th = spMeta->height > 0u
+                        ? spMeta->height
+                        : static_cast<std::uint32_t>(std::max(0, spMeta->importMeta.texH));
+                    const float invPpu = 1.0f / std::max(1.0f, spMeta->importMeta.pixelsPerUnit);
+                    bool nineSliceApplied =
+                        (q.nineSliceBorders.x > 1e-6f || q.nineSliceBorders.y > 1e-6f ||
+                         q.nineSliceBorders.z > 1e-6f || q.nineSliceBorders.w > 1e-6f);
+
+                    if (!sp.sliceName.empty()) {
+                        if (const auto* sl = spMeta->importMeta.FindSlice(sp.sliceName)) {
+                            if (sl->hasPixelRect && tw > 0u && th > 0u) {
+                                q.uvRect = {
+                                    static_cast<float>(sl->pxX) / static_cast<float>(tw),
+                                    static_cast<float>(sl->pxY) / static_cast<float>(th),
+                                    static_cast<float>(sl->pxX + sl->pxW) / static_cast<float>(tw),
+                                    static_cast<float>(sl->pxY + sl->pxH) / static_cast<float>(th)};
+                            } else if (sl->hasExplicitUv) {
+                                q.uvRect = {sl->u0, sl->v0, sl->u1, sl->v1};
+                            }
+                            if (sl->hasPivot) {
+                                q.pivot = {sp.flipX ? (1.0f - sl->pivotX) : sl->pivotX, sl->pivotY};
+                            }
+                            if (!nineSliceApplied && sl->hasNineSlice) {
+                                q.nineSliceBorders = {
+                                    std::max(0.0f, sl->nineSliceBordersPx[0] * invPpu),
+                                    std::max(0.0f, sl->nineSliceBordersPx[1] * invPpu),
+                                    std::max(0.0f, sl->nineSliceBordersPx[2] * invPpu),
+                                    std::max(0.0f, sl->nineSliceBordersPx[3] * invPpu)};
+                                nineSliceApplied = true;
                             }
                         }
                     }
-                    oq.color = {1.0f, 1.0f, 1.0f, 1.0f};
-                    oq.texture = ovTex;
-                    oq.sortingOrder = q.sortingOrder + ov.sortingOrderOffset;
-                    oq.ySort = q.ySort;
-                    oq.flipX = ov.flipX;
-                    oq.lit2D = false;
-                    oq.pickId = pickId;
-                    spriteBatch2D_.SubmitQuad(oq);
+                    if (!nineSliceApplied && spMeta->importMeta.hasNineSlice) {
+                        q.nineSliceBorders = {
+                            std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[0] * invPpu),
+                            std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[1] * invPpu),
+                            std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[2] * invPpu),
+                            std::max(0.0f, spMeta->importMeta.nineSliceBordersPx[3] * invPpu)};
+                    }
                 }
+                spriteBatch2D_.SubmitQuad(q);
             }
         }
 

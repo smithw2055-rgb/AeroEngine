@@ -153,82 +153,6 @@ struct Sprite2DData {
 };
 using SpriteRenderer2D = Sprite2DData;
 
-struct AnimatedSprite2DFrameItem {
-    std::string sliceName;
-    float durationScale = 1.0f;
-    bool flipX = false;
-    bool flipY = false;
-    std::string atlasPathOverride;
-};
-
-struct AnimatedSprite2DSequence {
-    std::string name = "default";
-    float fps = 12.0f;
-    int loopMode = 1; // 0=OneShot, 1=Loop, 2=PingPong
-    int dirMode = 0;  // 0=Single, 1=FlipX2Way, 2=Way4, 3=Way8
-    std::vector<AnimatedSprite2DFrameItem> frames;
-};
-
-struct AnimatedSprite2DData {
-    std::string atlasPath;
-    std::string spriteFramesSpec; // Serialized sequences + frames
-    std::string animation = "default";
-    int frame = 0;
-    bool playing = true;
-    float speedScale = 1.0f;
-    FloatColor color{1.0f, 1.0f, 1.0f, 1.0f};
-    FloatVec2 size{1.0f, 1.0f};
-    FloatVec2 pivot{0.5f, 0.5f};
-    FloatVec2 offset{0.0f, 0.0f};
-    bool flipH = false;
-    bool flipV = false;
-    bool ySortEnabled = false;
-    bool pixelSnap = false;
-    int sortingOrder = 0;
-
-    [[nodiscard]] std::vector<AnimatedSprite2DSequence> ParseSequences() const;
-    void SetSequences(const std::vector<AnimatedSprite2DSequence>& seqs);
-};
-
-struct AnimationPlayerTrackKey {
-    float timeSec = 0.0f;
-    std::string value;
-};
-
-struct AnimationPlayerTrack {
-    std::string nodePath; // e.g. "Body", "SwordHitbox", "@method", "@audio"
-    std::string propPath; // e.g. "animation", "frame", "disabled", "visible", "position", or method/clip name
-    std::vector<AnimationPlayerTrackKey> keys;
-};
-
-struct AnimationPlayerClip {
-    std::string name = "Idle";
-    float durationSec = 1.0f;
-    int loopMode = 1; // 0=OneShot, 1=Loop, 2=PingPong
-    std::vector<AnimationPlayerTrack> tracks;
-};
-
-struct AnimationPlayerData {
-    std::string assignedAnimation;
-    std::string autoplay;
-    bool playing = false;
-    float speedScale = 1.0f;
-    float currentTimeSec = 0.0f;
-    std::string rootNodePath = "..";
-    std::string animationsSpec; // Serialized clips + multi-node tracks
-
-    [[nodiscard]] std::vector<AnimationPlayerClip> ParseClips() const;
-    void SetClips(const std::vector<AnimationPlayerClip>& clips);
-};
-
-struct AnimationTreeData {
-    std::string animPlayerPath = "../AnimationPlayer";
-    bool active = true;
-    int advanceMode = 0; // 0=Idle, 1=Physics, 2=Manual
-    std::string initialState = "Idle";
-    std::string treeSpec; // Serialized parameters, layers, states, BlendSpace2D & transitions
-};
-
 struct TilemapLayer {
     std::string name = "Layer 0";
     bool visible = true;
@@ -826,9 +750,6 @@ struct EntityRecord {
 
     std::optional<CameraComponent> camera;
     std::optional<Sprite2DData> sprite2D;
-    std::optional<AnimatedSprite2DData> animatedSprite2D;
-    std::optional<AnimationPlayerData> animationPlayer;
-    std::optional<AnimationTreeData> animationTree;
     std::optional<Tilemap2D> tilemap2D;
     std::optional<TilemapGrid> tilemapGrid;
     std::optional<TilemapLayerComponent> tilemapLayer;

@@ -1453,9 +1453,6 @@ public:
                 s << ",\"cards\":[\"Transform\"";
                 if (e.camera.has_value()) s << ",\"CameraComponent\"";
                 if (e.sprite2D.has_value()) s << ",\"Sprite2D\"";
-                if (e.animatedSprite2D.has_value()) s << ",\"AnimatedSprite2D\"";
-                if (e.animationPlayer.has_value()) s << ",\"AnimationPlayer\"";
-                if (e.animationTree.has_value()) s << ",\"AnimationTree\"";
                 if (e.tilemap2D.has_value()) s << ",\"Tilemap2D\"";
                 if (e.tilemapGrid.has_value()) s << ",\"TilemapGrid\"";
                 if (e.tilemapLayer.has_value()) s << ",\"TilemapLayer\"";

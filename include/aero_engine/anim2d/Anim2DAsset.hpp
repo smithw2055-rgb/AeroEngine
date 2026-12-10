@@ -10,6 +10,7 @@
 namespace aero_engine::anim2d {
 
 inline constexpr std::uint32_t kInvalidIndex = 0xFFFFFFFFu;
+inline constexpr std::uint32_t kAnim2DFormatVersion = 5u;
 
 [[nodiscard]] inline constexpr std::uint64_t HashName64(std::string_view text) noexcept {
     std::uint64_t h = 14695981039346656037ULL;
@@ -56,6 +57,14 @@ enum class Anim2DCondOp : std::uint8_t {
     Less = 4u,
     Greater = 5u,
     TriggerFired = 6u,
+    WindowActive = 7u,
+};
+
+enum class Anim2DInterruptSource : std::uint8_t {
+    None = 0u,
+    Source = 1u,
+    Destination = 2u,
+    Both = 3u,
 };
 
 enum class Anim2DSmStateKind : std::uint8_t {
@@ -65,6 +74,8 @@ enum class Anim2DSmStateKind : std::uint8_t {
     Clip = 3u,
     BlendSpace2D = 4u,
     Empty = 5u,
+    BlendSpace1D = 6u,
+    SubStateMachine = 7u,
 };
 
 enum class Anim2DLayerBlendMode : std::uint8_t {
@@ -84,258 +95,327 @@ enum class Anim2DColliderRole : std::uint8_t {
     Trigger = 2u,
 };
 
-enum class Anim2DPartKind : std::uint8_t {
-    Root = 0u,
-    Sprite = 1u,
-    AnimatedSprite = 2u,
-    Socket = 3u,
-    Hitbox = 4u,
-    AnimationPlayer = 5u,
-    AnimationTree = 6u,
+enum class Anim2DMountKind : std::uint8_t {
+    Hitbox = 0u,
+    Hurtbox = 1u,
+    Trigger = 2u,
+    AnchorPoint = 3u,
 };
 
-struct Anim2DMaterialDef {
-    std::string name = "default";
+enum class Anim2DWindowKind : std::uint8_t {
+    Cancel = 0u,
+    Invuln = 1u,
+    Armor = 2u,
+    Counter = 3u,
+    Custom = 4u,
+};
+
+enum class Anim2DKeyframeInterp : std::uint8_t {
+    Linear = 0u,
+    Step = 1u,
+    EaseIn = 2u,
+    EaseOut = 3u,
+    EaseInOut = 4u,
+    Bezier = 5u,
+};
+
+enum class Anim2DCurveChannel : std::uint8_t {
+    PosX = 0u,
+    PosY = 1u,
+    RotationDeg = 2u,
+    ScaleX = 3u,
+    ScaleY = 4u,
+    Opacity = 5u,
+    TintR = 6u,
+    TintG = 7u,
+    TintB = 8u,
+    EmissiveIntensity = 9u,
+    Volume = 10u,
+    Pitch = 11u,
+    RootX = 12u,
+    RootY = 13u,
+};
+
+struct Anim2DCurveKey {
+    float timeSec = 0.0f;
+    float value = 0.0f;
+    Anim2DKeyframeInterp interp = Anim2DKeyframeInterp::Linear;
+    // Normalized cubic Bezier control handles in [0..1] (out from k0, in to k1)
+    float outTangentX = 0.33f;
+    float outTangentY = 0.33f;
+    float inTangentX = 0.67f;
+    float inTangentY = 0.67f;
+};
+
+struct Anim2DCurveTrack {
+    Anim2DCurveChannel channel = Anim2DCurveChannel::PosX;
+    std::vector<Anim2DCurveKey> keys;
+};
+
+// ============================================================================
+// Actor-level Appearance Slots, Skins, and Default Equipment
+// ============================================================================
+
+struct Anim2DSlotDef {
+    std::string name = "body";
     std::string baseColorPath;
     std::string normalMapPath;
     std::string emissiveMapPath;
     std::string maskMapPath;
-    bool packedSpriteMaps = true;
+    bool packedSpriteMaps = false;
     bool lit2D = true;
-    bool useMaskTint = true;
+    bool useMaskTint = false;
     Anim2DBlendMode blendMode = Anim2DBlendMode::Alpha;
+
+    // Compiled hashes (populated by RebuildLookup)
+    std::uint64_t nameHash64 = 0u;
+    std::uint64_t compiledTexHash64 = 0u;
+    std::uint64_t compiledNormHash64 = 0u;
+    std::uint64_t compiledEmisHash64 = 0u;
 };
 
-struct Anim2DSpriteSample {
-    std::string materialName; // Empty inherits clip / actor default material
+struct Anim2DSkinOverride {
+    std::string slotName;
+    std::string baseColorPath;
+    std::string normalMapPath;
+    std::string emissiveMapPath;
+    bool hasTint = false;
+    float tintR = 1.0f;
+    float tintG = 1.0f;
+    float tintB = 1.0f;
+    float tintA = 1.0f;
+
+    std::uint64_t compiledSlotHash64 = 0u;
+    std::uint64_t compiledTexHash64 = 0u;
+    std::uint64_t compiledNormHash64 = 0u;
+    std::uint64_t compiledEmisHash64 = 0u;
+};
+
+struct Anim2DSkinDef {
+    std::string name = "Default";
+    std::vector<Anim2DSkinOverride> overrides;
+};
+
+struct Anim2DEquipDef {
+    std::string mountName;
+    std::string assetPath; // Sub .anim2d asset or sprite texture path
+    std::string sliceName; // Optional slice or sub-clip name
+    float offsetX = 0.0f;
+    float offsetY = 0.0f;
+    float rotationDeg = 0.0f;
+    std::int32_t sortingOrderOffset = 1;
+    bool visible = true;
+
+    std::uint64_t compiledMountHash64 = 0u;
+    std::uint64_t compiledTexHash64 = 0u;
+    std::uint64_t compiledSliceHash64 = 0u;
+};
+
+// ============================================================================
+// Single-Cycle Animation Tracks (4 Semantic Groups)
+// ============================================================================
+
+struct Anim2DTrackKeyframe {
+    float timeSec = 0.0f;
+    Anim2DKeyframeInterp interp = Anim2DKeyframeInterp::Linear;
+    float x = 0.0f;
+    float y = 0.0f;
+    float rotationDeg = 0.0f;
+    float scaleX = 1.0f;
+    float scaleY = 1.0f;
+    float volume = 1.0f;
     std::string sliceName;
+};
+
+// Group 1: Visual Track (all visual tracks are equal, single-cycle frame strips)
+struct Anim2DVisualFrameDef {
+    float startTimeSec = 0.0f;
+    float durationSec = 0.1f;
+    std::string sliceName;
+    std::string texturePath; // Optional per-frame texture override
+    float x = 0.0f;
+    float y = 0.0f;
+    float rotationDeg = 0.0f;
+    float pivotX = 0.5f;
+    float pivotY = 0.5f;
+    float worldWidth = 0.0f;  // 0 = auto-derive from .import slice / PPU
+    float worldHeight = 0.0f; // 0 = auto-derive from .import slice / PPU
     bool flipX = false;
     bool flipY = false;
-    float pivotX = 0.5f;
-    float pivotY = 0.5f;
-    float worldWidth = 0.0f;  // 0 = derive from slice pixels / pixelsPerUnit
-    float worldHeight = 0.0f; // 0 = derive from slice pixels / pixelsPerUnit
+
+    std::uint64_t compiledSliceHash64 = 0u;
+    std::uint64_t compiledTexHash64 = 0u;
 };
 
-struct Anim2DSocketKey {
-    std::string socketName;
-    std::int32_t frameIndex = -1; // -1 = applies to all frames unless exact frame matches
-    std::int32_t dirIndex = -1;   // -1 = applies to all directions unless exact dir matches
-    float x = 0.0f;               // Local space units relative to owner entity origin
-    float y = 0.0f;
-    float rotationDeg = 0.0f;
-    float scaleX = 1.0f;
-    float scaleY = 1.0f;
-    std::int32_t sortingOrderOffset = 0;
-    bool visible = true;
-    bool inheritFlipX = true;
-    bool locked = false;
-};
-
-struct Anim2DEventKey {
-    std::string name;
-    float timeSec = 0.0f;
-    std::int32_t intArg = 0;
-    float floatArg = 0.0f;
-    std::string stringArg;
-};
-
-struct Anim2DColliderDef {
-    std::string name = "Body";
-    std::string socketName; // Empty = anchored to entity origin
-    Anim2DColliderShape shape = Anim2DColliderShape::Obb;
-    Anim2DColliderRole role = Anim2DColliderRole::Hurtbox;
-    std::uint16_t layerMask = 1u;
-    float offsetX = 0.0f;
-    float offsetY = 0.0f;
-    float halfW = 0.35f;
-    float halfH = 0.35f;
-    float rotationDeg = 0.0f;
-    float startTimeSec = 0.0f;
-    float endTimeSec = -1.0f; // < 0 means active through end of clip
-    bool visible = true;
-    bool locked = false;
-};
-
-struct Anim2DOverlayDef {
-    std::string name = "fx_overlay";
-    std::string socketName;
-    std::string texturePath;
-    std::string sliceName;
-    float startTimeSec = 0.0f;
-    float endTimeSec = -1.0f; // < 0 means active through end of clip
-    float offsetX = 0.0f;
-    float offsetY = 0.0f;
-    float rotationDeg = 0.0f;
-    float width = 0.55f;
-    float height = 0.55f;
-    std::int32_t sortingOrderOffset = 2;
-    Anim2DBlendMode blendMode = Anim2DBlendMode::Additive;
-    bool inheritFlipX = true;
-    bool visible = true;
-    bool locked = false;
-};
-
-enum class Anim2DScriptActionKind : std::uint8_t {
-    PlaySound = 0u,
-    SpawnFX = 1u,
-    SetVelocity = 2u,
-    CallMethod = 3u,
-};
-
-struct Anim2DScriptActionDef {
-    std::string name = "PlaySound";
-    std::string eventName;
-    float timeSec = 0.0f;
-    Anim2DScriptActionKind kind = Anim2DScriptActionKind::PlaySound;
-    std::string target;
-    float argX = 1.0f;
-    float argY = 0.0f;
-    std::string argStr;
-};
-
-struct Anim2DFrameDef {
-    float durationSec = 0.0f; // <= 0 uses 1.0f / clip.fps
-    std::vector<Anim2DSpriteSample> dirs; // Size 1 (Single/FlipX2Way) .. 17 (Way17FlipX) .. 32 (Way32)
-};
-
-struct Anim2DSpriteFramesSeqDef {
-    std::string name = "default";
-    std::string materialName;
-    Anim2DDirectionMode dirMode = Anim2DDirectionMode::Single;
-    Anim2DLoopMode loopMode = Anim2DLoopMode::Loop;
-    float fps = 12.0f;
-    std::vector<Anim2DFrameDef> frames;
-
-    // Compiled lookup
-    float cachedDurationSec = 0.0f;
-    std::vector<float> frameEndTimesSec;
-};
-
-struct Anim2DSocketDirAnchor {
-    std::int32_t dir32 = 0; // 0..31 (or 0..16 when inheritFlipX mirrors 17..31)
-    float x = 0.0f;
-    float y = 0.0f;
-    float rotationDeg = 0.0f;
-    std::int32_t sortingOrderOffset = 0;
-};
-
-struct Anim2DPartDef {
-    std::string name;
-    std::string parentName; // Empty = root level
-    Anim2DPartKind kind = Anim2DPartKind::Sprite;
-    std::string materialName;     // Empty inherits actor default material
-    std::string defaultSliceName; // For static SpritePart
-    std::string defaultSeqName;   // For AnimatedSpritePart
-    std::string dirSourceParam;   // Empty = actor dir32; e.g. "TurretDir"
-    Anim2DDirectionMode dirMode = Anim2DDirectionMode::Single;
-    float x = 0.0f;
-    float y = 0.0f;
-    float rotationDeg = 0.0f;
-    float scaleX = 1.0f;
-    float scaleY = 1.0f;
-    float pivotX = 0.5f;
-    float pivotY = 0.5f;
-    float worldWidth = 0.0f;
-    float worldHeight = 0.0f;
-    std::int32_t sortingOrderOffset = 0;
-    bool visible = true;
-    bool inheritFlipX = true;
-    bool locked = false;
-
-    // Collision2D node properties (when kind == Hitbox / Collision2D)
-    Anim2DColliderShape colliderShape = Anim2DColliderShape::Aabb;
-    Anim2DColliderRole colliderRole = Anim2DColliderRole::Hitbox;
-    float halfW = 0.4f;
-    float halfH = 0.4f;
-    bool disabled = false;
-    bool isTrigger = false;
-    std::uint16_t layerMask = 1u;
-
-    // AnimationPlayer / AnimationTree node properties
-    std::string assignedClip;
-    std::string autoplayClip;
-    float speedScale = 1.0f;
-    std::string rootNodeName;
-    std::string targetPlayerName;
-    bool treeActive = true;
-    std::string targetLayerName;
-
-    std::vector<Anim2DSpriteFramesSeqDef> spriteFrames;
-    std::vector<Anim2DSocketDirAnchor> dirAnchors;
-
-    // Compiled indices
-    std::uint32_t compiledParentIdx = kInvalidIndex;
-    std::uint32_t compiledDirParamIdx = kInvalidIndex;
-    std::uint32_t compiledDefaultSeqIdx = kInvalidIndex;
-    std::unordered_map<std::uint64_t, std::uint32_t> seqIndexByHash;
-};
-
-struct Anim2DPartKeyframe {
-    float timeSec = 0.0f;
-    bool hasVisible = false;
-    bool visible = true;
-    bool hasPos = false;
+struct Anim2DVisualDirOverride {
+    std::int32_t dirIndex = 0;    // Direction slot index (0..16 or 0..31)
+    std::int32_t frameIndex = -1; // -1 = all frames in this direction; >=0 = specific frame
+    std::string sliceName;        // Non-empty overrides pattern/base slice
+    bool hasOffset = false;
     float x = 0.0f;
     float y = 0.0f;
     bool hasRot = false;
     float rotationDeg = 0.0f;
-    std::string seqName;
-};
-
-struct Anim2DClipPartTrackDef {
-    std::string partName;
-    std::string spriteSeqName;
-    float startTimeSec = 0.0f;
-    float endTimeSec = -1.0f; // < 0 means active through end of clip
+    bool hasOrder = false;
+    std::int32_t sortingOrderOffset = 0;
     bool hasVisible = false;
     bool visible = true;
-    float offsetX = 0.0f;
-    float offsetY = 0.0f;
-    float rotationDeg = 0.0f;
-    float scaleX = 1.0f;
-    float scaleY = 1.0f;
-    std::int32_t sortingOrderOffset = 0;
-    std::vector<Anim2DPartKeyframe> keys;
 
-    // Compiled indices
-    std::uint32_t compiledPartIdx = kInvalidIndex;
-    std::uint32_t compiledSeqIdx = kInvalidIndex;
+    std::uint64_t compiledSliceHash64 = 0u;
 };
 
+struct Anim2DVisualTrackDef {
+    std::string name = "Body";
+    std::string slotName;        // Logical material/appearance slot (e.g., "body", "armor")
+    std::string attachMountName; // Optional AnchorPoint mount name to follow (e.g., "hand_r", "muzzle")
+    std::string slicePattern;    // Optional multi-dir template, e.g. "scv_s{frame}_d{dir:02}"
+    std::int32_t sortingOrderOffset = 0;
+    Anim2DBlendMode blendMode = Anim2DBlendMode::Alpha;
+    float tintR = 1.0f;
+    float tintG = 1.0f;
+    float tintB = 1.0f;
+    float opacity = 1.0f;
+    float emissiveIntensity = 1.0f;
+    bool visible = true;
+    bool locked = false;
+    bool inheritFlipX = true;
+    std::vector<Anim2DVisualFrameDef> frames;
+    std::vector<Anim2DVisualDirOverride> dirOverrides;
+    std::vector<Anim2DTrackKeyframe> keyframes; // [Deprecated in v5: migrated to curves on Parse/Migrate]
+    std::vector<Anim2DCurveTrack> curves;
+    // Compiled zero-alloc lookups & pre-expanded pattern table
+    std::uint64_t nameHash64 = 0u;
+    std::uint64_t compiledAttachMountHash64 = 0u;
+    std::uint32_t compiledDirSlotCount = 0u;
+    std::vector<std::string> compiledPatternSlices;
+    std::vector<std::uint64_t> compiledPatternHashes;
+};
+
+// Group 2: Mount Track (Hitbox / Hurtbox / Trigger / AnchorPoint)
+struct Anim2DMountDirKey {
+    std::int32_t dirIndex = 0; // Key direction slot (runtime auto-interpolates intermediate dirs)
+    float x = 0.0f;
+    float y = 0.0f;
+    float rotationDeg = 0.0f;
+    float halfW = 0.0f; // <= 0 inherits base halfW
+    float halfH = 0.0f; // <= 0 inherits base halfH
+    std::int32_t sortingOrderOffset = 0;
+    bool hasOrder = false;
+    bool visible = true;
+};
+
+struct Anim2DMountDef {
+    std::string name = "Mount";
+    Anim2DMountKind kind = Anim2DMountKind::Hitbox;
+    Anim2DColliderShape shape = Anim2DColliderShape::Aabb;
+    std::string attachMountName; // Optional parent AnchorPoint mount (e.g., hitbox attached to "hand_r")
+    std::uint16_t layerMask = 1u;
+    float x = 0.0f;
+    float y = 0.0f;
+    float halfW = 0.35f;
+    float halfH = 0.35f;
+    float rotationDeg = 0.0f;
+    float startTimeSec = 0.0f;
+    float endTimeSec = -1.0f; // < 0 means active through end of animation
+    std::int32_t sortingOrderOffset = 0;
+    bool visible = true;
+    bool locked = false;
+    bool inheritFlipX = true;
+    bool byDir = false; // True = evaluate/auto-interpolate dirKeys per direction
+    // Combat metadata (for Hitbox/Trigger)
+    std::string damageTag;
+    std::int32_t hitGroup = 0;
+    std::int32_t hitstopTicks = 0;
+    float knockbackX = 0.0f;
+    float knockbackY = 0.0f;
+    std::vector<Anim2DMountDirKey> dirKeys;
+    std::vector<Anim2DTrackKeyframe> keyframes; // [Deprecated in v5: migrated to curves on Parse/Migrate]
+    std::vector<Anim2DCurveTrack> curves;
+    std::uint64_t nameHash64 = 0u;
+    std::uint64_t compiledAttachMountHash64 = 0u;
+};
+
+// Group 3: Audio Track
+struct Anim2DAudioDef {
+    std::string name = "Audio";
+    std::string audioPath;
+    float timeSec = 0.0f;
+    float durationSec = 0.25f;
+    float volume = 1.0f;
+    float pitch = 1.0f;
+    bool visible = true;
+    bool locked = false;
+    std::vector<Anim2DTrackKeyframe> keyframes;
+    std::vector<Anim2DCurveTrack> curves;
+};
+
+// Group 4: Event & Combat Window Tracks
+struct Anim2DEventKey {
+    std::string name;
+    std::string callMethod; // Optional direct RealScript method callback
+    float timeSec = 0.0f;
+    std::int32_t intArg = 0;
+    float floatArg = 0.0f;
+    std::string stringArg;
+    std::string spawnAsset; // Optional asset spawned when event fires
+    std::string spawnMount; // Optional mount socket name for spawnAsset
+    bool visible = true;
+    bool locked = false;
+};
+
+struct Anim2DWindowDef {
+    std::string name = "Window";
+    Anim2DWindowKind kind = Anim2DWindowKind::Cancel;
+    std::string tag; // Comma-separated tags, e.g. "Dash,Jump"
+    float startTimeSec = 0.0f;
+    float endTimeSec = -1.0f;
+    bool visible = true;
+    bool locked = false;
+    std::uint64_t nameHash64 = 0u;
+};
+
+// Single-Cycle Animation Definition (v4)
 struct Anim2DClipDef {
     std::string name = "Idle";
-    std::string groupName; // Optional organizational group, e.g., "TankMode", "SiegeMode"
-    std::string materialName;
+    std::string groupName;
+    std::string defaultSlot;
     Anim2DDirectionMode dirMode = Anim2DDirectionMode::Single;
     Anim2DLoopMode loopMode = Anim2DLoopMode::Loop;
     float fps = 12.0f;
-    std::vector<Anim2DFrameDef> frames;
-    std::vector<Anim2DSocketKey> sockets;
-    std::vector<Anim2DEventKey> events;
-    std::vector<Anim2DColliderDef> colliders;
-    std::vector<Anim2DOverlayDef> overlays;
-    std::vector<Anim2DScriptActionDef> scriptActions;
-    std::vector<Anim2DClipPartTrackDef> partTracks;
+    float explicitDurationSec = 0.0f; // > 0 overrides auto-computed cycle duration
+    bool hasRootMotion = false;
+    std::vector<Anim2DCurveTrack> rootMotionCurves; // RootX, RootY
 
-    // Compiled lookup (populated by RebuildLookup)
+    std::vector<Anim2DVisualTrackDef> visualTracks;
+    std::vector<Anim2DMountDef> mounts;
+    std::vector<Anim2DAudioDef> audios;
+    std::vector<Anim2DEventKey> events;
+    std::vector<Anim2DWindowDef> windows;
+
+    // Compiled single-cycle duration & idle eligibility (populated by RebuildLookup)
     float cachedDurationSec = 0.0f;
-    std::vector<float> frameEndTimesSec;
+    bool compiledStaticSingleFrame = false;
 };
+
+// ============================================================================
+// Multi-Layer State Machine
+// ============================================================================
 
 struct Anim2DSmParamDef {
     std::string name;
     Anim2DParamKind kind = Anim2DParamKind::Float;
     float defaultValue = 0.0f;
+    float triggerBufferSec = 0.12f; // Input buffer TTL for Trigger params (0 = single-tick)
 };
 
 struct Anim2DSmCondDef {
     std::string paramName;
     Anim2DCondOp op = Anim2DCondOp::Equal;
     float threshold = 0.0f;
+    std::string windowTag; // Used when op == WindowActive (paramName holds WindowKind name)
 
-    // Compiled index
     std::uint32_t compiledParamIdx = kInvalidIndex;
+    Anim2DWindowKind compiledWindowKind = Anim2DWindowKind::Cancel;
 };
 
 struct Anim2DSmTransitionDef {
@@ -345,10 +425,12 @@ struct Anim2DSmTransitionDef {
     float exitTimeNormalized = 1.0f;
     bool hasExitTime = false;
     bool canInterrupt = true;
+    std::int32_t priority = 0;
+    Anim2DInterruptSource interruptSource = Anim2DInterruptSource::None;
     std::vector<Anim2DSmCondDef> conditions;
 
-    // Compiled indices
     std::uint32_t compiledToStateIdx = kInvalidIndex;
+    bool compiledToSubSmExit = false;
 };
 
 struct Anim2DBlendPoint2D {
@@ -357,7 +439,6 @@ struct Anim2DBlendPoint2D {
     float y = 0.0f;
     bool flipX = false;
 
-    // Compiled index
     std::uint32_t compiledClipIdx = kInvalidIndex;
 };
 
@@ -368,12 +449,18 @@ struct Anim2DSmStateDef {
     std::string clipName;
     float editorX = 120.0f;
     float editorY = 120.0f;
+    float speedMultiplier = 1.0f;
+    std::string speedParamName;
+    std::string subSmEntryState;
+    std::string parentSubSmName;
     std::string blendParamX = "MoveX";
     std::string blendParamY = "MoveY";
     std::vector<Anim2DBlendPoint2D> blendPoints;
 
-    // Compiled indices
     std::uint32_t compiledClipIdx = kInvalidIndex;
+    std::uint32_t compiledSpeedParamIdx = kInvalidIndex;
+    std::uint32_t compiledSubSmEntryIdx = kInvalidIndex;
+    std::uint32_t compiledParentSubSmIdx = kInvalidIndex;
     std::uint32_t compiledBlendParamXIdx = kInvalidIndex;
     std::uint32_t compiledBlendParamYIdx = kInvalidIndex;
     std::vector<std::uint32_t> compiledOutgoingTransitions;
@@ -385,55 +472,75 @@ struct Anim2DSmLayerDef {
     float defaultWeight = 1.0f;
     bool enabled = true;
     Anim2DLayerBlendMode blendMode = Anim2DLayerBlendMode::Override;
-    std::vector<std::string> partMask; // Empty = all parts; non-empty = targeted parts only
+    std::vector<std::string> trackMask; // Empty = all tracks; non-empty = targeted visual/mount track names
     std::vector<Anim2DSmStateDef> states;
     std::vector<Anim2DSmTransitionDef> transitions;
 
-    // Compiled indices
     std::uint32_t compiledEntryStateIdx = kInvalidIndex;
     std::uint32_t compiledAnyStateIdx = kInvalidIndex;
-    std::vector<std::uint64_t> compiledPartMaskHashes;
+    std::vector<std::uint32_t> compiledAnyStateTransitions;
+    std::vector<std::uint64_t> compiledTrackMaskHashes;
 };
+
+// ============================================================================
+// Root Actor2D Asset (.anim2d v3)
+// ============================================================================
 
 class Anim2DControllerAsset final {
 public:
+    std::uint32_t formatVersion = kAnim2DFormatVersion;
     std::string guid;
     std::string name = "NewActor2D";
     std::string defaultState = "Idle";
-    std::string defaultMaterial;
+    std::string defaultSlot = "body";
+    std::string defaultSkin;
     std::string controllerScript;
-    float pixelsPerUnit = 100.0f;
+    float pixelsPerUnit = 32.0f;
     float defaultFps = 12.0f;
     bool ySortDefault = false;
 
-    std::vector<Anim2DMaterialDef> materials;
-    std::vector<Anim2DPartDef> parts;
-    std::vector<Anim2DSocketKey> defaultSockets;
-    std::vector<Anim2DColliderDef> defaultColliders;
+    // Optional integrated ground-physics body box (auto-created when placed in scene)
+    bool hasBodyBox = false;
+    float bodyHalfW = 0.35f;
+    float bodyHalfH = 0.55f;
+    float bodyOffsetX = 0.0f;
+    float bodyOffsetY = 0.0f;
+
+    std::vector<Anim2DSlotDef> slots;
+    std::vector<Anim2DSkinDef> skins;
+    std::vector<Anim2DEquipDef> equips;
     std::vector<Anim2DClipDef> clips;
     std::vector<Anim2DSmParamDef> params;
     std::vector<Anim2DSmLayerDef> layers;
 
     // Compiled fast lookups
-    std::unordered_map<std::uint64_t, std::uint32_t> materialIndexByHash;
-    std::unordered_map<std::uint64_t, std::uint32_t> partIndexByHash;
+    std::unordered_map<std::uint64_t, std::uint32_t> slotIndexByHash;
+    std::unordered_map<std::uint64_t, std::uint32_t> skinIndexByHash;
     std::unordered_map<std::uint64_t, std::uint32_t> clipIndexByHash;
     std::unordered_map<std::uint64_t, std::uint32_t> paramIndexByHash;
 
+    // Migrates deprecated bundled track keyframes (vkey/mkey/akey) into unified per-channel F-Curves
+    void MigrateLegacyKeyframesToCurves();
     void RebuildLookup();
 
-    [[nodiscard]] std::uint32_t FindMaterialIndex(std::string_view matName) const noexcept;
-    [[nodiscard]] std::uint32_t FindPartIndex(std::string_view partName) const noexcept;
+    [[nodiscard]] std::uint32_t FindSlotIndex(std::string_view slotName) const noexcept;
+    [[nodiscard]] std::uint32_t FindSkinIndex(std::string_view skinName) const noexcept;
     [[nodiscard]] std::uint32_t FindClipIndex(std::string_view clipName) const noexcept;
     [[nodiscard]] std::uint32_t FindParamIndex(std::string_view paramName) const noexcept;
-    [[nodiscard]] bool LayerAffectsPart(std::uint32_t layerIdx, std::string_view partName) const noexcept;
+    [[nodiscard]] bool LayerAffectsTrack(std::uint32_t layerIdx, std::string_view trackName) const noexcept;
+    [[nodiscard]] bool LayerAffectsTrackHash(std::uint32_t layerIdx, std::uint64_t trackNameHash64) const noexcept;
+
     [[nodiscard]] static std::uint32_t ExpectedDirSlotCount(Anim2DDirectionMode mode) noexcept;
-    [[nodiscard]] static void MapDir32ToSlot(
+    static void MapDir32ToSlot(
         Anim2DDirectionMode mode,
         std::int32_t dir32,
         std::uint32_t availableSlots,
         std::uint32_t& outSlotIdx,
         bool& outMirrorX) noexcept;
+    [[nodiscard]] static std::string ExpandSlicePattern(
+        std::string_view pattern,
+        std::uint32_t frameIdx,
+        std::uint32_t dirSlotIdx);
 
     [[nodiscard]] static bool ParseFromText(
         std::string_view text,
@@ -459,11 +566,25 @@ public:
 [[nodiscard]] Anim2DParamKind ParamKindFromString(std::string_view s) noexcept;
 [[nodiscard]] const char* CondOpToString(Anim2DCondOp op) noexcept;
 [[nodiscard]] Anim2DCondOp CondOpFromString(std::string_view s) noexcept;
-[[nodiscard]] const char* ScriptActionKindToString(Anim2DScriptActionKind k) noexcept;
-[[nodiscard]] Anim2DScriptActionKind ScriptActionKindFromString(std::string_view s) noexcept;
 [[nodiscard]] const char* LayerBlendModeToString(Anim2DLayerBlendMode m) noexcept;
 [[nodiscard]] Anim2DLayerBlendMode LayerBlendModeFromString(std::string_view s) noexcept;
-[[nodiscard]] const char* PartKindToString(Anim2DPartKind k) noexcept;
-[[nodiscard]] Anim2DPartKind PartKindFromString(std::string_view s) noexcept;
+[[nodiscard]] const char* MountKindToString(Anim2DMountKind k) noexcept;
+[[nodiscard]] Anim2DMountKind MountKindFromString(std::string_view s) noexcept;
+[[nodiscard]] const char* WindowKindToString(Anim2DWindowKind k) noexcept;
+[[nodiscard]] Anim2DWindowKind WindowKindFromString(std::string_view s) noexcept;
+[[nodiscard]] const char* KeyframeInterpToString(Anim2DKeyframeInterp k) noexcept;
+[[nodiscard]] Anim2DKeyframeInterp KeyframeInterpFromString(std::string_view s) noexcept;
+[[nodiscard]] const char* CurveChannelToString(Anim2DCurveChannel ch) noexcept;
+[[nodiscard]] Anim2DCurveChannel CurveChannelFromString(std::string_view s) noexcept;
+[[nodiscard]] const char* InterruptSourceToString(Anim2DInterruptSource src) noexcept;
+[[nodiscard]] Anim2DInterruptSource InterruptSourceFromString(std::string_view s) noexcept;
+[[nodiscard]] float EvaluateCurveTrack(
+    const Anim2DCurveTrack& track,
+    float sampleTimeSec,
+    float fallback) noexcept;
+[[nodiscard]] Anim2DTrackKeyframe EvaluateTrackKeyframes(
+    const std::vector<Anim2DTrackKeyframe>& keys,
+    float sampleTimeSec,
+    const Anim2DTrackKeyframe& fallback = {}) noexcept;
 
 } // namespace aero_engine::anim2d

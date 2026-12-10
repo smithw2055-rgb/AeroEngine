@@ -1807,9 +1807,6 @@ void TestM2Scene2DImportSlicesAndPlayerMainVfs() {
     CHECK(hasField("Sprite2D", "SliceName"));
     CHECK(hasField("Sprite2D", "PixelSnap"));
     CHECK(hasField("Sprite2D", "NineSliceBorders"));
-    CHECK(hasField("AnimatedSprite2D", "SpriteFramesSpec"));
-    CHECK(hasField("AnimationPlayer", "AnimationsSpec"));
-    CHECK(hasField("AnimationTree", "AnimPlayerPath"));
     CHECK(hasField("Tilemap2D", "TilesetCols"));
     CHECK(hasField("Tilemap2D", "TilesetRows"));
     CHECK(hasField("Tilemap2D", "CollisionLayer"));
@@ -2487,29 +2484,13 @@ void TestTileSetAssetSparseChunksMultiGridAndDerivedLayers() {
 void TestGodot2DMultiNodeAndScriptHierarchy() {
     using namespace aero_engine;
     SceneDocument doc;
-    doc.SetSceneName("Godot2DMultiNode");
+    doc.SetSceneName("Actor2DUnifiedHierarchy");
     auto& hero = doc.CreateEntity("Hero", 0u, 1u);
     hero.uniqueName = "Player";
     CHECK(SceneDocument::AddComponentByName(hero, "CharacterBody2D"));
-
-    auto& body = doc.CreateEntity("BodySprite", 1u, 2u);
-    CHECK(SceneDocument::AddComponentByName(body, "AnimatedSprite2D"));
-    AnimatedSprite2DSequence idleSeq{"idle", 10.0f, 1, 0, {
-        {"hero_idle_0", 1.0f, false, false, ""},
-        {"hero_idle_1", 1.0f, false, false, ""}
-    }};
-    AnimatedSprite2DSequence slashSeq{"slash", 15.0f, 0, 0, {
-        {"hero_slash_0", 1.0f, false, false, ""},
-        {"hero_slash_1", 1.0f, false, false, ""}
-    }};
-    body.animatedSprite2D->atlasPath = "textures/Hero.png";
-    body.animatedSprite2D->animation = "idle";
-    body.animatedSprite2D->SetSequences({idleSeq, slashSeq});
-
-    auto& fx = doc.CreateEntity("SlashFX", 1u, 3u);
-    CHECK(SceneDocument::AddComponentByName(fx, "AnimatedSprite2D"));
-    fx.animatedSprite2D->atlasPath = "textures/Hero.png";
-    fx.animatedSprite2D->animation = "fx";
+    CHECK(SceneDocument::AddComponentByName(hero, "Animator2D"));
+    hero.animator2D->controllerPath = "anims/CyberKnight.anim2d";
+    hero.animator2D->initialState = "Idle";
 
     auto& hitbox = doc.CreateEntity("SwordHitbox", 1u, 4u);
     CHECK(SceneDocument::AddComponentByName(hitbox, "Collision2D"));
@@ -2517,36 +2498,13 @@ void TestGodot2DMultiNodeAndScriptHierarchy() {
     hitbox.collision2D->disabled = true;
     hitbox.collision2D->halfExtents = {0.8f, 0.5f};
 
-    auto& ap = doc.CreateEntity("CombatPlayer", 1u, 5u);
-    CHECK(SceneDocument::AddComponentByName(ap, "AnimationPlayer"));
-    AnimationPlayerClip slashClip{};
-    slashClip.name = "SlashCombo";
-    slashClip.durationSec = 0.4f;
-    slashClip.loopMode = 0;
-    slashClip.tracks.push_back({"BodySprite", "animation", {{0.0f, "slash"}}});
-    slashClip.tracks.push_back({"SwordHitbox", "disabled", {{0.0f, "true"}, {0.1f, "false"}, {0.3f, "true"}}});
-    ap.animationPlayer->rootNodePath = "..";
-    ap.animationPlayer->SetClips({slashClip});
-
-    auto& at = doc.CreateEntity("AnimTree", 1u, 6u);
-    CHECK(SceneDocument::AddComponentByName(at, "AnimationTree"));
-    at.animationTree->animPlayerPath = "../CombatPlayer";
-    at.animationTree->initialState = "Idle";
-    at.animationTree->treeSpec = "state:Idle|Clip|;state:Slash|Clip|SlashCombo;trans:Idle|Slash|Attack|0|1";
-
     const std::string text = doc.SerializeToText();
     SceneDocument rtDoc;
     std::string err;
     CHECK(rtDoc.ParseFromText(text, &err));
     CHECK(err.empty());
-    const auto* rBody = rtDoc.FindEntity(2u);
-    const auto* rAp = rtDoc.FindEntity(5u);
-    const auto* rAt = rtDoc.FindEntity(6u);
-    CHECK(rBody && rBody->animatedSprite2D.has_value());
-    CHECK(rBody->animatedSprite2D->ParseSequences().size() == 2u);
-    CHECK(rAp && rAp->animationPlayer.has_value());
-    CHECK(rAp->animationPlayer->ParseClips().size() == 1u);
-    CHECK(rAt && rAt->animationTree.has_value() && rAt->animationTree->animPlayerPath == "../CombatPlayer");
+    const auto* rHero = rtDoc.FindEntity(1u);
+    CHECK(rHero && rHero->animator2D.has_value() && rHero->animator2D->controllerPath == "anims/CyberKnight.anim2d");
 }
 
 } // namespace

@@ -1080,14 +1080,48 @@ namespace {
     return true;
 }
 
+[[nodiscard]] constexpr std::uint64_t HashSliceName64(std::string_view text) noexcept {
+    std::uint64_t h = 14695981039346656037ULL;
+    for (const char ch : text) {
+        h ^= static_cast<std::uint64_t>(static_cast<std::uint8_t>(ch));
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
 } // namespace
+
+void TextureImportMetadata::RebuildSliceIndex() {
+    sliceIndexByHash.clear();
+    sliceIndexByHash.reserve(slices.size());
+    for (std::size_t i = 0u; i < slices.size(); ++i) {
+        slices[i].nameHash64 = HashSliceName64(slices[i].name);
+        sliceIndexByHash[slices[i].nameHash64] = i;
+    }
+}
 
 const TextureAtlasSlice* TextureImportMetadata::FindSlice(std::string_view sliceName) const noexcept {
     if (sliceName.empty()) return nullptr;
+    if (!sliceIndexByHash.empty()) {
+        const std::uint64_t h = HashSliceName64(sliceName);
+        if (const auto it = sliceIndexByHash.find(h); it != sliceIndexByHash.end() && it->second < slices.size()) {
+            if (slices[it->second].name == sliceName) return &slices[it->second];
+        }
+    }
     for (const auto& s : slices) {
         if (s.name == sliceName) return &s;
     }
     return nullptr;
+}
+
+const TextureAtlasSlice* TextureImportMetadata::FindSliceByHash(std::uint64_t hash64, std::string_view sliceName) const noexcept {
+    if (hash64 != 0u && !sliceIndexByHash.empty()) {
+        if (const auto it = sliceIndexByHash.find(hash64); it != sliceIndexByHash.end() && it->second < slices.size()) {
+            const auto& s = slices[it->second];
+            if (sliceName.empty() || s.name == sliceName) return &s;
+        }
+    }
+    return sliceName.empty() ? nullptr : FindSlice(sliceName);
 }
 
 const TileImportMetadata* TextureImportMetadata::FindTile(int tileId) const noexcept {
@@ -1225,6 +1259,26 @@ bool TextureLoader::ParseImportMetadata(std::string_view text, TextureImportMeta
                 s.v1 = uv[3];
                 s.hasExplicitUv = true;
             }
+            const std::string pivStr = ExtractImportAttr(line, "pivot");
+            if (!pivStr.empty()) {
+                const std::size_t cm = pivStr.find(',');
+                if (cm != std::string::npos) {
+                    const std::string pxStr = std::string(TrimImportSv(std::string_view(pivStr).substr(0u, cm)));
+                    const std::string pyStr = std::string(TrimImportSv(std::string_view(pivStr).substr(cm + 1u)));
+                    char* ep0 = nullptr;
+                    char* ep1 = nullptr;
+                    const float pxVal = std::strtof(pxStr.c_str(), &ep0);
+                    const float pyVal = std::strtof(pyStr.c_str(), &ep1);
+                    if (!pxStr.empty() && !pyStr.empty() &&
+                        ep0 == pxStr.c_str() + pxStr.size() &&
+                        ep1 == pyStr.c_str() + pyStr.size() &&
+                        std::isfinite(pxVal) && std::isfinite(pyVal)) {
+                        s.pivotX = std::clamp(pxVal, 0.0f, 1.0f);
+                        s.pivotY = std::clamp(pyVal, 0.0f, 1.0f);
+                        s.hasPivot = true;
+                    }
+                }
+            }
             std::string nsStr = ExtractImportAttr(line, "nine_slice");
             if (nsStr.empty()) nsStr = ExtractImportAttr(line, "nineSlice");
             if (nsStr.empty()) nsStr = ExtractImportAttr(line, "borders");
@@ -1277,6 +1331,8 @@ bool TextureLoader::ParseImportMetadata(std::string_view text, TextureImportMeta
             }
         }
     }
+
+    outMeta.RebuildSliceIndex();
 
     // Auto-derive 9-slice borders from SpriteSheetSlicer::SliceNinePatch regions when present
     if (!outMeta.hasNineSlice && outMeta.slices.size() >= 9u) {

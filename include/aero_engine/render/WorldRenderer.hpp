@@ -198,6 +198,7 @@ struct WorldRenderOptions {
     bool enableShadows = true;
     bool drawOrientationCube = false;
     bool skipLockedGizmos = true;
+    bool enablePicking = true;
     bool dimInactiveTilemapLayers = false;
     int tilemapDebugOverlayMode = 0; // 0=None, 1=Walkable, 2=Buildable, 3=Elevation, 4=ChunkBounds
     RhiShadingMode shadingMode = RhiShadingMode::Lit;
@@ -379,6 +380,13 @@ private:
         std::uint64_t lastFrame = 0u;
     };
     std::unordered_map<std::string, CachedTextureHandle> textureHandleCache_;
+    struct FastAnim2DTexEntry {
+        RhiTextureHandle tex = kInvalidRhiTexture;
+        const CachedTextureMeta* meta = nullptr;
+        std::uint64_t frameSeen = 0u;
+    };
+    std::unordered_map<std::uint64_t, FastAnim2DTexEntry> fastAnim2dTexCache_;
+    anim2d::Anim2DEvaluatedPose scratchSubAnimPose_;
     std::uint64_t textureFrame_ = 0u;
     std::unordered_map<std::string, std::string> shaderKeyCache_;
     RhiTextureHandle hudOverlayTex_ = kInvalidRhiTexture;

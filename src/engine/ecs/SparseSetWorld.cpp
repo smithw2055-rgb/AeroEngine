@@ -13,9 +13,6 @@ void SparseSetWorld::Clear() noexcept {
     transforms.Clear();
     cameras.Clear();
     sprites2D.Clear();
-    animatedSprites2D.Clear();
-    animationPlayers.Clear();
-    animationTrees.Clear();
     tilemaps2D.Clear();
     tilemapGrids.Clear();
     tilemapLayers.Clear();
@@ -104,9 +101,6 @@ bool SparseSetWorld::DestroyEntity(EntityHandle h) {
         worldMatrices_.Remove(victim);
         cameras.Remove(victim);
         sprites2D.Remove(victim);
-        animatedSprites2D.Remove(victim);
-        animationPlayers.Remove(victim);
-        animationTrees.Remove(victim);
         tilemaps2D.Remove(victim);
         tilemapGrids.Remove(victim);
         tilemapLayers.Remove(victim);
@@ -249,9 +243,6 @@ bool SparseSetWorld::ApplyBinaryFieldPatch(
     if (componentTypeId == HashComponentType("Transform")) return transforms.PatchPodField(h, fieldOffset, rawBytes, byteSize);
     if (componentTypeId == HashComponentType("CameraComponent")) return cameras.PatchPodField(h, fieldOffset, rawBytes, byteSize);
     if (componentTypeId == HashComponentType("Sprite2D") || componentTypeId == HashComponentType("SpriteRenderer2D")) return sprites2D.PatchPodField(h, fieldOffset, rawBytes, byteSize);
-    if (componentTypeId == HashComponentType("AnimatedSprite2D")) return animatedSprites2D.PatchPodField(h, fieldOffset, rawBytes, byteSize);
-    if (componentTypeId == HashComponentType("AnimationPlayer")) return animationPlayers.PatchPodField(h, fieldOffset, rawBytes, byteSize);
-    if (componentTypeId == HashComponentType("AnimationTree")) return animationTrees.PatchPodField(h, fieldOffset, rawBytes, byteSize);
     if (componentTypeId == HashComponentType("Tilemap2D")) return tilemaps2D.PatchPodField(h, fieldOffset, rawBytes, byteSize);
     if (componentTypeId == HashComponentType("TilemapGrid")) return tilemapGrids.PatchPodField(h, fieldOffset, rawBytes, byteSize);
     if (componentTypeId == HashComponentType("TilemapLayer")) return tilemapLayers.PatchPodField(h, fieldOffset, rawBytes, byteSize);
@@ -299,9 +290,6 @@ void SparseSetWorld::BuildFromSceneDocument(const SceneDocument& doc, const Pref
         transforms.EmplaceOrReplace(h, e.localTransform);
         if (e.camera) cameras.EmplaceOrReplace(h, *e.camera);
         if (e.sprite2D) sprites2D.EmplaceOrReplace(h, *e.sprite2D);
-        if (e.animatedSprite2D) animatedSprites2D.EmplaceOrReplace(h, *e.animatedSprite2D);
-        if (e.animationPlayer) animationPlayers.EmplaceOrReplace(h, *e.animationPlayer);
-        if (e.animationTree) animationTrees.EmplaceOrReplace(h, *e.animationTree);
         if (e.tilemap2D) tilemaps2D.EmplaceOrReplace(h, *e.tilemap2D);
         if (e.tilemapGrid) tilemapGrids.EmplaceOrReplace(h, *e.tilemapGrid);
         if (e.tilemapLayer) tilemapLayers.EmplaceOrReplace(h, *e.tilemapLayer);
@@ -363,9 +351,6 @@ void SparseSetWorld::ExportToSceneDocument(SceneDocument& outDoc) const {
         if (const auto* tr = transforms.TryGet(h)) rec.localTransform = *tr;
         if (const auto* c = cameras.TryGet(h)) rec.camera = *c;
         if (const auto* c = sprites2D.TryGet(h)) rec.sprite2D = *c;
-        if (const auto* c = animatedSprites2D.TryGet(h)) rec.animatedSprite2D = *c;
-        if (const auto* c = animationPlayers.TryGet(h)) rec.animationPlayer = *c;
-        if (const auto* c = animationTrees.TryGet(h)) rec.animationTree = *c;
         if (const auto* c = tilemaps2D.TryGet(h)) rec.tilemap2D = *c;
         if (const auto* c = tilemapGrids.TryGet(h)) rec.tilemapGrid = *c;
         if (const auto* c = tilemapLayers.TryGet(h)) rec.tilemapLayer = *c;
@@ -416,9 +401,6 @@ std::vector<FlattenedEntity> SparseSetWorld::BuildRenderableSnapshot() const {
         if (const auto* tr = transforms.TryGet(h)) fe.resolved.localTransform = *tr;
         if (const auto* c = cameras.TryGet(h)) fe.resolved.camera = *c;
         if (const auto* c = sprites2D.TryGet(h)) fe.resolved.sprite2D = *c;
-        if (const auto* c = animatedSprites2D.TryGet(h)) fe.resolved.animatedSprite2D = *c;
-        if (const auto* c = animationPlayers.TryGet(h)) fe.resolved.animationPlayer = *c;
-        if (const auto* c = animationTrees.TryGet(h)) fe.resolved.animationTree = *c;
         if (const auto* c = tilemaps2D.TryGet(h)) fe.resolved.tilemap2D = *c;
         if (const auto* c = tilemapGrids.TryGet(h)) fe.resolved.tilemapGrid = *c;
         if (const auto* c = tilemapLayers.TryGet(h)) fe.resolved.tilemapLayer = *c;

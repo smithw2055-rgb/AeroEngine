@@ -1,5 +1,4 @@
 #include "aero_engine/world/SceneDocument.hpp"
-#include "aero_engine/anim2d/SceneAnimationSpecs.hpp"
 #include "aero_engine/assets/TextureLoader.hpp"
 #include "aero_engine/assets/TileSetAsset.hpp"
 #include "aero_engine/ecs/ComponentRegistry.hpp"
@@ -225,45 +224,6 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
         if (s.billboardMode != 0) {
             out += "prop.Sprite2D.BillboardMode=\"" + std::to_string(s.billboardMode) + "\"\n";
         }
-    }
-    if (e.animatedSprite2D.has_value()) {
-        const auto& as = *e.animatedSprite2D;
-        out += "card.add=\"AnimatedSprite2D\"\n";
-        if (!as.atlasPath.empty()) out += "prop.AnimatedSprite2D.AtlasPath=" + EscapeString(as.atlasPath) + "\n";
-        out += "prop.AnimatedSprite2D.Animation=" + EscapeString(as.animation) + "\n";
-        out += "prop.AnimatedSprite2D.Frame=\"" + std::to_string(as.frame) + "\"\n";
-        out += std::string("prop.AnimatedSprite2D.Playing=") + (as.playing ? "\"true\"" : "\"false\"") + "\n";
-        out += "prop.AnimatedSprite2D.SpeedScale=\"" + FormatFloat4(as.speedScale) + "\"\n";
-        out += "prop.AnimatedSprite2D.Size=\"" + FormatFloat4(as.size.x) + "," + FormatFloat4(as.size.y) + "\"\n";
-        out += "prop.AnimatedSprite2D.Pivot=\"" + FormatFloat4(as.pivot.x) + "," + FormatFloat4(as.pivot.y) + "\"\n";
-        if (std::fabs(as.offset.x) > 1e-6f || std::fabs(as.offset.y) > 1e-6f) {
-            out += "prop.AnimatedSprite2D.Offset=\"" + FormatFloat4(as.offset.x) + "," + FormatFloat4(as.offset.y) + "\"\n";
-        }
-        if (as.flipH) out += "prop.AnimatedSprite2D.FlipH=\"true\"\n";
-        if (as.flipV) out += "prop.AnimatedSprite2D.FlipV=\"true\"\n";
-        if (as.ySortEnabled) out += "prop.AnimatedSprite2D.YSort=\"true\"\n";
-        if (as.pixelSnap) out += "prop.AnimatedSprite2D.PixelSnap=\"true\"\n";
-        out += "prop.AnimatedSprite2D.SortingOrder=\"" + std::to_string(as.sortingOrder) + "\"\n";
-        if (!as.spriteFramesSpec.empty()) out += "prop.AnimatedSprite2D.SpriteFramesSpec=" + EscapeString(as.spriteFramesSpec) + "\n";
-    }
-    if (e.animationPlayer.has_value()) {
-        const auto& ap = *e.animationPlayer;
-        out += "card.add=\"AnimationPlayer\"\n";
-        if (!ap.assignedAnimation.empty()) out += "prop.AnimationPlayer.AssignedAnimation=" + EscapeString(ap.assignedAnimation) + "\n";
-        if (!ap.autoplay.empty()) out += "prop.AnimationPlayer.Autoplay=" + EscapeString(ap.autoplay) + "\n";
-        out += std::string("prop.AnimationPlayer.Playing=") + (ap.playing ? "\"true\"" : "\"false\"") + "\n";
-        out += "prop.AnimationPlayer.SpeedScale=\"" + FormatFloat4(ap.speedScale) + "\"\n";
-        out += "prop.AnimationPlayer.RootNodePath=" + EscapeString(ap.rootNodePath) + "\n";
-        if (!ap.animationsSpec.empty()) out += "prop.AnimationPlayer.AnimationsSpec=" + EscapeString(ap.animationsSpec) + "\n";
-    }
-    if (e.animationTree.has_value()) {
-        const auto& at = *e.animationTree;
-        out += "card.add=\"AnimationTree\"\n";
-        out += "prop.AnimationTree.AnimPlayerPath=" + EscapeString(at.animPlayerPath) + "\n";
-        out += std::string("prop.AnimationTree.Active=") + (at.active ? "\"true\"" : "\"false\"") + "\n";
-        out += "prop.AnimationTree.AdvanceMode=\"" + std::to_string(at.advanceMode) + "\"\n";
-        if (!at.initialState.empty()) out += "prop.AnimationTree.InitialState=" + EscapeString(at.initialState) + "\n";
-        if (!at.treeSpec.empty()) out += "prop.AnimationTree.TreeSpec=" + EscapeString(at.treeSpec) + "\n";
     }
     if (e.tilemap2D.has_value()) {
         const auto& tm = *e.tilemap2D;
@@ -696,22 +656,6 @@ void AppendEntityRecordLines(const EntityRecord& e, std::string& out) {
 }
 
 } // namespace
-
-std::vector<AnimatedSprite2DSequence> AnimatedSprite2DData::ParseSequences() const {
-    return scene_animation::ParseSequences(spriteFramesSpec);
-}
-
-void AnimatedSprite2DData::SetSequences(const std::vector<AnimatedSprite2DSequence>& sequences) {
-    spriteFramesSpec = scene_animation::SerializeSequences(sequences);
-}
-
-std::vector<AnimationPlayerClip> AnimationPlayerData::ParseClips() const {
-    return scene_animation::ParseClips(animationsSpec);
-}
-
-void AnimationPlayerData::SetClips(const std::vector<AnimationPlayerClip>& clips) {
-    animationsSpec = scene_animation::SerializeClips(clips);
-}
 
 namespace {
 
@@ -2124,21 +2068,6 @@ bool SceneDocument::AddComponentByName(EntityRecord& entity, std::string_view co
         entity.sprite2D.emplace();
         return true;
     }
-    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") {
-        if (entity.animatedSprite2D.has_value()) return false;
-        entity.animatedSprite2D.emplace();
-        return true;
-    }
-    if (componentName == "AnimationPlayer") {
-        if (entity.animationPlayer.has_value()) return false;
-        entity.animationPlayer.emplace();
-        return true;
-    }
-    if (componentName == "AnimationTree") {
-        if (entity.animationTree.has_value()) return false;
-        entity.animationTree.emplace();
-        return true;
-    }
     if (componentName == "Tilemap2D") {
         if (entity.tilemap2D.has_value()) return false;
         entity.tilemap2D.emplace();
@@ -2281,21 +2210,6 @@ bool SceneDocument::RemoveComponentByName(EntityRecord& entity, std::string_view
     if (componentName == "SpriteRenderer2D" || componentName == "Sprite2D") {
         if (!entity.sprite2D.has_value()) return false;
         entity.sprite2D.reset();
-        return true;
-    }
-    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") {
-        if (!entity.animatedSprite2D.has_value()) return false;
-        entity.animatedSprite2D.reset();
-        return true;
-    }
-    if (componentName == "AnimationPlayer") {
-        if (!entity.animationPlayer.has_value()) return false;
-        entity.animationPlayer.reset();
-        return true;
-    }
-    if (componentName == "AnimationTree") {
-        if (!entity.animationTree.has_value()) return false;
-        entity.animationTree.reset();
         return true;
     }
     if (componentName == "Tilemap2D") {
@@ -2446,21 +2360,6 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
         *entity.sprite2D = Sprite2DData{};
         return true;
     }
-    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") {
-        if (!entity.animatedSprite2D.has_value()) return false;
-        *entity.animatedSprite2D = AnimatedSprite2DData{};
-        return true;
-    }
-    if (componentName == "AnimationPlayer") {
-        if (!entity.animationPlayer.has_value()) return false;
-        *entity.animationPlayer = AnimationPlayerData{};
-        return true;
-    }
-    if (componentName == "AnimationTree") {
-        if (!entity.animationTree.has_value()) return false;
-        *entity.animationTree = AnimationTreeData{};
-        return true;
-    }
     if (componentName == "Tilemap2D") {
         if (!entity.tilemap2D.has_value()) return false;
         Tilemap2D def{};
@@ -2599,9 +2498,6 @@ bool SceneDocument::ResetComponentByName(EntityRecord& entity, std::string_view 
 bool SceneDocument::HasComponentByName(const EntityRecord& entity, std::string_view componentName) noexcept {
     if (componentName == "Camera" || componentName == "CameraComponent") return entity.camera.has_value();
     if (componentName == "SpriteRenderer2D" || componentName == "Sprite2D") return entity.sprite2D.has_value();
-    if (componentName == "AnimatedSprite2D" || componentName == "AnimationSprite2D") return entity.animatedSprite2D.has_value();
-    if (componentName == "AnimationPlayer") return entity.animationPlayer.has_value();
-    if (componentName == "AnimationTree") return entity.animationTree.has_value();
     if (componentName == "Tilemap2D") return entity.tilemap2D.has_value();
     if (componentName == "TilemapGrid") return entity.tilemapGrid.has_value();
     if (componentName == "TilemapLayer") return entity.tilemapLayer.has_value();
@@ -2635,9 +2531,6 @@ std::vector<std::string_view> SceneDocument::BuiltInComponentNames() {
     return {
         "Camera",
         "Sprite2D",
-        "AnimatedSprite2D",
-        "AnimationPlayer",
-        "AnimationTree",
         "Tilemap2D",
         "TilemapGrid",
         "TilemapLayer",
@@ -2780,45 +2673,6 @@ bool SceneDocument::GetEntityProperty(
         if (prop == "MaskTintG") { outVal = ScenePropertyValue(static_cast<double>(entity.sprite2D->maskTint.g)); return true; }
         if (prop == "MaskTintB") { outVal = ScenePropertyValue(static_cast<double>(entity.sprite2D->maskTint.b)); return true; }
         if (prop == "MaskTintA") { outVal = ScenePropertyValue(static_cast<double>(entity.sprite2D->maskTint.a)); return true; }
-        return false;
-    }
-    if ((comp == "AnimatedSprite2D" || comp == "AnimationSprite2D") && entity.animatedSprite2D.has_value()) {
-        const auto& as = *entity.animatedSprite2D;
-        if (prop == "AtlasPath") { outVal = ScenePropertyValue(as.atlasPath); return true; }
-        if (prop == "Animation") { outVal = ScenePropertyValue(as.animation); return true; }
-        if (prop == "Frame") { outVal = ScenePropertyValue(static_cast<std::int64_t>(as.frame)); return true; }
-        if (prop == "Playing") { outVal = ScenePropertyValue(as.playing); return true; }
-        if (prop == "SpeedScale") { outVal = ScenePropertyValue(static_cast<double>(as.speedScale)); return true; }
-        if (prop == "Color") { outVal = ScenePropertyValue(as.color); return true; }
-        if (prop == "Size") { outVal = ScenePropertyValue(as.size); return true; }
-        if (prop == "Pivot") { outVal = ScenePropertyValue(as.pivot); return true; }
-        if (prop == "Offset") { outVal = ScenePropertyValue(as.offset); return true; }
-        if (prop == "FlipH" || prop == "FlipX") { outVal = ScenePropertyValue(as.flipH); return true; }
-        if (prop == "FlipV" || prop == "FlipY") { outVal = ScenePropertyValue(as.flipV); return true; }
-        if (prop == "YSort") { outVal = ScenePropertyValue(as.ySortEnabled); return true; }
-        if (prop == "PixelSnap") { outVal = ScenePropertyValue(as.pixelSnap); return true; }
-        if (prop == "SortingOrder") { outVal = ScenePropertyValue(static_cast<std::int64_t>(as.sortingOrder)); return true; }
-        if (prop == "SpriteFramesSpec") { outVal = ScenePropertyValue(as.spriteFramesSpec); return true; }
-        return false;
-    }
-    if (comp == "AnimationPlayer" && entity.animationPlayer.has_value()) {
-        const auto& ap = *entity.animationPlayer;
-        if (prop == "AssignedAnimation") { outVal = ScenePropertyValue(ap.assignedAnimation); return true; }
-        if (prop == "Autoplay") { outVal = ScenePropertyValue(ap.autoplay); return true; }
-        if (prop == "Playing") { outVal = ScenePropertyValue(ap.playing); return true; }
-        if (prop == "SpeedScale") { outVal = ScenePropertyValue(static_cast<double>(ap.speedScale)); return true; }
-        if (prop == "CurrentTime") { outVal = ScenePropertyValue(static_cast<double>(ap.currentTimeSec)); return true; }
-        if (prop == "RootNodePath") { outVal = ScenePropertyValue(ap.rootNodePath); return true; }
-        if (prop == "AnimationsSpec") { outVal = ScenePropertyValue(ap.animationsSpec); return true; }
-        return false;
-    }
-    if (comp == "AnimationTree" && entity.animationTree.has_value()) {
-        const auto& at = *entity.animationTree;
-        if (prop == "AnimPlayerPath") { outVal = ScenePropertyValue(at.animPlayerPath); return true; }
-        if (prop == "Active") { outVal = ScenePropertyValue(at.active); return true; }
-        if (prop == "AdvanceMode") { outVal = ScenePropertyValue(static_cast<std::int64_t>(at.advanceMode)); return true; }
-        if (prop == "InitialState") { outVal = ScenePropertyValue(at.initialState); return true; }
-        if (prop == "TreeSpec") { outVal = ScenePropertyValue(at.treeSpec); return true; }
         return false;
     }
     if (comp == "Tilemap2D" && entity.tilemap2D.has_value()) {
@@ -3469,62 +3323,6 @@ bool SceneDocument::SetEntityProperty(
         if (prop == "MaskTintG" && asFloat(val, fv)) { entity.sprite2D->maskTint.g = std::clamp(fv, 0.0f, 2.0f); return true; }
         if (prop == "MaskTintB" && asFloat(val, fv)) { entity.sprite2D->maskTint.b = std::clamp(fv, 0.0f, 2.0f); return true; }
         if (prop == "MaskTintA" && asFloat(val, fv)) { entity.sprite2D->maskTint.a = std::clamp(fv, 0.0f, 1.0f); return true; }
-        return false;
-    }
-    if ((comp == "AnimatedSprite2D" || comp == "AnimationSprite2D") && entity.animatedSprite2D.has_value()) {
-        float fv = 0.0f;
-        int iv = 0;
-        bool bv = false;
-        FloatVec2 v2{};
-        FloatColor cv{};
-        auto& as = *entity.animatedSprite2D;
-        if (prop == "AtlasPath") { if (const auto* s = std::get_if<std::string>(&val.data)) { as.atlasPath = *s; return true; } }
-        if (prop == "Animation") { if (const auto* s = std::get_if<std::string>(&val.data)) { as.animation = *s; return true; } }
-        if (prop == "Frame" && asInt(val, iv)) { as.frame = std::max(0, iv); return true; }
-        if (prop == "Playing" && asBool(val, bv)) { as.playing = bv; return true; }
-        if (prop == "SpeedScale" && asFloat(val, fv)) { as.speedScale = std::clamp(fv, 0.0f, 16.0f); return true; }
-        if (prop == "Color" && asColor(val, cv)) { as.color = cv; return true; }
-        if (prop == "Size" && asVec2(val, v2)) { as.size = {std::max(0.05f, v2.x), std::max(0.05f, v2.y)}; return true; }
-        if (prop == "Pivot" && asVec2(val, v2)) { as.pivot = v2; return true; }
-        if (prop == "Offset" && asVec2(val, v2)) { as.offset = v2; return true; }
-        if ((prop == "FlipH" || prop == "FlipX") && asBool(val, bv)) { as.flipH = bv; return true; }
-        if ((prop == "FlipV" || prop == "FlipY") && asBool(val, bv)) { as.flipV = bv; return true; }
-        if (prop == "YSort" && asBool(val, bv)) { as.ySortEnabled = bv; return true; }
-        if (prop == "PixelSnap" && asBool(val, bv)) { as.pixelSnap = bv; return true; }
-        if (prop == "SortingOrder" && asInt(val, iv)) { as.sortingOrder = iv; return true; }
-        if (prop == "SpriteFramesSpec") { if (const auto* s = std::get_if<std::string>(&val.data)) { as.spriteFramesSpec = *s; return true; } }
-        return false;
-    }
-    if (comp == "AnimationPlayer" && entity.animationPlayer.has_value()) {
-        float fv = 0.0f;
-        bool bv = false;
-        auto& ap = *entity.animationPlayer;
-        if (prop == "AssignedAnimation") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.assignedAnimation = *s; return true; } }
-        if (prop == "Autoplay") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.autoplay = *s; return true; } }
-        if (prop == "Playing" && asBool(val, bv)) { ap.playing = bv; return true; }
-        if (prop == "SpeedScale" && asFloat(val, fv)) { ap.speedScale = std::clamp(fv, 0.0f, 16.0f); return true; }
-        if (prop == "CurrentTime" && asFloat(val, fv)) { ap.currentTimeSec = std::max(0.0f, fv); return true; }
-        if (prop == "RootNodePath") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.rootNodePath = *s; return true; } }
-        if (prop == "AnimationsSpec") { if (const auto* s = std::get_if<std::string>(&val.data)) { ap.animationsSpec = *s; return true; } }
-        return false;
-    }
-    if (comp == "AnimationTree" && entity.animationTree.has_value()) {
-        int iv = 0;
-        bool bv = false;
-        auto& at = *entity.animationTree;
-        if (prop == "AnimPlayerPath") { if (const auto* s = std::get_if<std::string>(&val.data)) { at.animPlayerPath = *s; return true; } }
-        if (prop == "Active" && asBool(val, bv)) { at.active = bv; return true; }
-        if (prop == "AdvanceMode") {
-            if (asInt(val, iv)) { at.advanceMode = std::clamp(iv, 0, 2); return true; }
-            if (const auto* s = std::get_if<std::string>(&val.data)) {
-                if (*s == "Physics") at.advanceMode = 1;
-                else if (*s == "Manual") at.advanceMode = 2;
-                else at.advanceMode = 0;
-                return true;
-            }
-        }
-        if (prop == "InitialState") { if (const auto* s = std::get_if<std::string>(&val.data)) { at.initialState = *s; return true; } }
-        if (prop == "TreeSpec") { if (const auto* s = std::get_if<std::string>(&val.data)) { at.treeSpec = *s; return true; } }
         return false;
     }
     if (comp == "Tilemap2D" && entity.tilemap2D.has_value()) {
@@ -4600,46 +4398,6 @@ std::string SceneDocument::SerializeToTextV2() const {
                 << "prop.Sprite2D.BillboardMode=\"" << bbStr << "\"\n"
                 << "prop.Sprite2D.SortingOrder=\"" << s.sortingOrder << "\"\n";
         }
-        if (e.animatedSprite2D.has_value()) {
-            const auto& as = *e.animatedSprite2D;
-            out << "card.add=\"AnimatedSprite2D\"\n"
-                << "prop.AnimatedSprite2D.AtlasPath=" << EscapeString(as.atlasPath) << "\n"
-                << "prop.AnimatedSprite2D.Animation=" << EscapeString(as.animation) << "\n"
-                << "prop.AnimatedSprite2D.Frame=\"" << as.frame << "\"\n"
-                << "prop.AnimatedSprite2D.Playing=\"" << (as.playing ? "true" : "false") << "\"\n"
-                << "prop.AnimatedSprite2D.SpeedScale=\"" << FormatFloat4(as.speedScale) << "\"\n"
-                << "prop.AnimatedSprite2D.Color=\"" << FormatFloat4(as.color.r) << "," << FormatFloat4(as.color.g) << "," << FormatFloat4(as.color.b) << "," << FormatFloat4(as.color.a) << "\"\n"
-                << "prop.AnimatedSprite2D.Size=\"" << FormatFloat4(as.size.x) << "," << FormatFloat4(as.size.y) << "\"\n"
-                << "prop.AnimatedSprite2D.Pivot=\"" << FormatFloat4(as.pivot.x) << "," << FormatFloat4(as.pivot.y) << "\"\n"
-                << "prop.AnimatedSprite2D.Offset=\"" << FormatFloat4(as.offset.x) << "," << FormatFloat4(as.offset.y) << "\"\n"
-                << "prop.AnimatedSprite2D.FlipH=\"" << (as.flipH ? "true" : "false") << "\"\n"
-                << "prop.AnimatedSprite2D.FlipV=\"" << (as.flipV ? "true" : "false") << "\"\n"
-                << "prop.AnimatedSprite2D.YSort=\"" << (as.ySortEnabled ? "true" : "false") << "\"\n"
-                << "prop.AnimatedSprite2D.PixelSnap=\"" << (as.pixelSnap ? "true" : "false") << "\"\n"
-                << "prop.AnimatedSprite2D.SortingOrder=\"" << as.sortingOrder << "\"\n"
-                << "prop.AnimatedSprite2D.SpriteFramesSpec=" << EscapeString(as.spriteFramesSpec) << "\n";
-        }
-        if (e.animationPlayer.has_value()) {
-            const auto& ap = *e.animationPlayer;
-            out << "card.add=\"AnimationPlayer\"\n"
-                << "prop.AnimationPlayer.AssignedAnimation=" << EscapeString(ap.assignedAnimation) << "\n"
-                << "prop.AnimationPlayer.Autoplay=" << EscapeString(ap.autoplay) << "\n"
-                << "prop.AnimationPlayer.Playing=\"" << (ap.playing ? "true" : "false") << "\"\n"
-                << "prop.AnimationPlayer.SpeedScale=\"" << FormatFloat4(ap.speedScale) << "\"\n"
-                << "prop.AnimationPlayer.CurrentTime=\"" << FormatFloat4(ap.currentTimeSec) << "\"\n"
-                << "prop.AnimationPlayer.RootNodePath=" << EscapeString(ap.rootNodePath) << "\n"
-                << "prop.AnimationPlayer.AnimationsSpec=" << EscapeString(ap.animationsSpec) << "\n";
-        }
-        if (e.animationTree.has_value()) {
-            const auto& at = *e.animationTree;
-            const char* amStr = (at.advanceMode == 1) ? "Physics" : (at.advanceMode == 2 ? "Manual" : "Idle");
-            out << "card.add=\"AnimationTree\"\n"
-                << "prop.AnimationTree.AnimPlayerPath=" << EscapeString(at.animPlayerPath) << "\n"
-                << "prop.AnimationTree.Active=\"" << (at.active ? "true" : "false") << "\"\n"
-                << "prop.AnimationTree.AdvanceMode=\"" << amStr << "\"\n"
-                << "prop.AnimationTree.InitialState=" << EscapeString(at.initialState) << "\n"
-                << "prop.AnimationTree.TreeSpec=" << EscapeString(at.treeSpec) << "\n";
-        }
         if (e.tilemap2D.has_value()) {
             const auto& tm = *e.tilemap2D;
             const auto& l0Cells = tm.layers.empty() ? tm.cells : tm.layers[0].cells;
@@ -5541,7 +5299,7 @@ bool SceneDocument::ParseFromText(std::string_view text, std::string* outError) 
                             return;
                         }
                     }
-                    if (((compName == "Sprite2D" || compName == "AnimatedSprite2D") && (propName == "Size" || propName == "Pivot" || propName == "Offset")) ||
+                    if ((compName == "Sprite2D" && (propName == "Size" || propName == "Pivot" || propName == "Offset")) ||
                         (compName == "Collision2D" && (propName == "HalfExtents" || propName == "Offset")) ||
                         (compName == "UiDocumentMount" && propName == "WorldSize")) {
                         const auto p = SplitCsv(unq);
